@@ -78,6 +78,21 @@ public class Desk extends Activity implements Link.Sink {
 
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
+        try {
+            buildUi();
+        } catch (Throwable t) {
+            /* Never die silently: show what happened so a field report says something useful. */
+            TextView crash = new TextView(this);
+            crash.setText("启动失败：\n" + android.util.Log.getStackTraceString(t));
+            crash.setTextColor(Color.WHITE);
+            crash.setTextSize(12);
+            crash.setBackgroundColor(Color.rgb(60, 0, 0));
+            crash.setPadding(dp(12), dp(12), dp(12), dp(12));
+            setContentView(crash);
+        }
+    }
+
+    private void buildUi() {
         setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
         getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         FrameLayout root = new FrameLayout(this);
@@ -104,13 +119,13 @@ public class Desk extends Activity implements Link.Sink {
         root.addView(hud, hp);
 
         /* --- left stick: drive --- */
-        drive = new Stick(Color.rgb(64, 200, 170), "行驶");
+        drive = new Stick(this, Color.rgb(64, 200, 170), "行驶");
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(236), dp(236), Gravity.BOTTOM | Gravity.LEFT);
         lp.setMargins(dp(18), 0, 0, dp(14));
         root.addView(drive, lp);
 
         /* --- right stick: gimbal --- */
-        gimbal = new Stick(Color.rgb(242, 178, 74), "云台");
+        gimbal = new Stick(this, Color.rgb(242, 178, 74), "云台");
         FrameLayout.LayoutParams rp = new FrameLayout.LayoutParams(dp(206), dp(206), Gravity.BOTTOM | Gravity.RIGHT);
         rp.setMargins(0, 0, dp(18), dp(14));
         root.addView(gimbal, rp);
@@ -300,8 +315,8 @@ public class Desk extends Activity implements Link.Sink {
         private float nx, ny;
         private int pointer = -1;
 
-        Stick(int colour, String caption) {
-            super(null);
+        Stick(android.content.Context cx, int colour, String caption) {
+            super(cx);
             this.caption = caption;
             ring.setStyle(Paint.Style.STROKE);
             ring.setStrokeWidth(5f);

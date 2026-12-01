@@ -1,6 +1,6 @@
-# 手机 App 6.1 使用说明（横屏游戏手柄）
+# 手机 App 6.2 使用说明（横屏游戏手柄）
 
-APK：`release/RM-Base-V5.apk`（`org.rmbase.standalone`，versionCode 8 / 6.1，minSdk 23）
+APK：`release/RM-Base-V5.apk`（`org.rmbase.standalone`，versionCode 9 / 6.2，minSdk 23）
 源码：`android/src/org/rmbase/standalone/{Desk,Link,ReplyInput,Wire}.java`
 构建：`android\build.ps1`（JDK 17 + Android SDK 34，无 Gradle）
 
@@ -67,6 +67,7 @@ HUD 里的「回读」是主控回的 `y` / `p` / `f`，用来确认指令真的
 
 | 现象 | 原因 / 处理 |
 | --- | --- |
+| 一进去就闪退 | 6.1 有个构造 `View(null)` 的崩溃 bug，卸载旧版装 6.2；6.2 起启动异常会直接在屏幕上显示红色堆栈（「启动失败：…」），把那几行发出来就能定位 |
 | 列表里没有设备 | 没在系统蓝牙里配对；或手机是 iPhone（iOS 只有 BLE，连不了 JDY-31） |
 | 一直「正在连接」 | 模块没上电 / 已被别的设备占用（一个 SPP 模块只能被一个主机连）/ TX-RX 没交叉 |
 | 能连上但不回「主控已确认」 | 波特率不对（固件 9600）、板子没烧 hex、模块插在别的串口 |
