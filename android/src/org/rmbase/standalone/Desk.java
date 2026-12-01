@@ -27,12 +27,11 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * Gamepad-style desk for the Base5 car.
+ * Landscape game pad for the Base5 car.
  *
- * Two on-screen sticks (left = drive, right = gimbal) plus the launcher and the
- * safety switches. Everything is streamed as vehicle-layer frames: V/Z for the
- * analog chassis and Y/P for the absolute gimbal angle, so the phone drives the
- * car the same way a real RM infantry controller does.
+ * Left stick = drive (analog V/Z), right stick = gimbal (rate control on Y/P),
+ * fire and safety switches under the right thumb. Nothing scrolls: the whole
+ * layout is placed for two thumbs on a 16:9 phone.
  */
 public class Desk extends Activity implements Link.Sink {
     private static final int REQ_BT = 41;
@@ -45,20 +44,19 @@ public class Desk extends Activity implements Link.Sink {
     private int gear = 1, yaw10 = 900, pitch10 = 900, echoYaw = 900, echoPitch = 900, echoShot = 0;
     private long lastTick;
     private final float[] speedMul = { 0.30f, 0.60f, 1.00f };
-    private final String[] speedName = { "慢速 30%", "中速 60%", "全速 100%" };
+    private final String[] speedName = { "慢 30%", "中 60%", "快 100%" };
 
     private int dp(float v) { return Math.round(getResources().getDisplayMetrics().density * v); }
 
     private final Runnable tick = new Runnable() {
         public void run() {
             long now = SystemClock.elapsedRealtime();
-            float dt = lastTick == 0 ? 0.02f : Math.min(0.08f, (now - lastTick) / 1000f);
+            float dt = lastTick == 0 ? 0.04f : Math.min(0.08f, (now - lastTick) / 1000f);
             lastTick = now;
             if (link != null) {
                 link.beat();
-                float x = drive.nx(), y = drive.ny();
                 float mul = speedMul[gear] * 1000f;
-                link.vector(Math.round(-y * mul), Math.round(-x * mul));
+                link.vector(Math.round(-drive.ny() * mul), Math.round(-drive.nx() * mul));
                 float gx = gimbal.nx(), gy = gimbal.ny();
                 if (gx != 0f || gy != 0f) {
                     yaw10 = clamp10(yaw10 + Math.round(-gx * 2500f * dt));
@@ -81,55 +79,70 @@ public class Desk extends Activity implements Link.Sink {
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
         setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
+        getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.rgb(10, 18, 26));
         setContentView(root);
 
+        /* --- top bar: state + safety, all inside thumb reach of nothing else --- */
         LinearLayout top = new LinearLayout(this);
-        top.setOrientation(LinearLayout.VERTICAL);
-        top.setPadding(dp(14), dp(10), dp(14), dp(4));
-        status = label("未连接　先看 docs：手机连 JDY-31 的“传出”串口", 15, Color.rgb(180, 214, 226));
-        hud = label("行驶摇杆：上下前后　左右平移　|　云台摇杆：上下俯仰　左右偏航", 13, Color.rgb(120, 168, 186));
-        top.addView(status);
-        top.addView(hud);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.setPadding(dp(12), dp(8), dp(12), dp(4));
+        status = label("未连接", 14, Color.rgb(180, 214, 226));
+        status.setSingleLine(false);
+        top.addView(status, new LinearLayout.LayoutParams(0, -2, 1f));
+        stopBtn = key("急停", Color.rgb(220, 62, 62), 96, 46);
+        armBtn = key("解锁", Color.rgb(238, 200, 70), 88, 46);
+        connectBtn = key("连接", Color.rgb(88, 166, 230), 88, 46);
+        top.addView(connectBtn); top.addView(armBtn); top.addView(stopBtn);
         root.addView(top, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
 
-        /* left stick: drive */
-        drive = new Stick(Color.rgb(64, 190, 160), "行驶");
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(250), dp(250), Gravity.BOTTOM | Gravity.LEFT);
-        lp.setMargins(dp(24), 0, 0, dp(20));
+        hud = label("左摇杆行驶　右摇杆云台　发射在右下", 13, Color.rgb(120, 168, 186));
+        FrameLayout.LayoutParams hp = new FrameLayout.LayoutParams(-1, -2, Gravity.TOP);
+        hp.setMargins(dp(14), dp(48), dp(14), 0);
+        root.addView(hud, hp);
+
+        /* --- left stick: drive --- */
+        drive = new Stick(Color.rgb(64, 200, 170), "行驶");
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(236), dp(236), Gravity.BOTTOM | Gravity.LEFT);
+        lp.setMargins(dp(18), 0, 0, dp(14));
         root.addView(drive, lp);
 
-        /* right stick: gimbal */
-        gimbal = new Stick(Color.rgb(240, 176, 72), "云台");
-        FrameLayout.LayoutParams rp = new FrameLayout.LayoutParams(dp(210), dp(210), Gravity.BOTTOM | Gravity.RIGHT);
-        rp.setMargins(0, 0, dp(24), dp(28));
+        /* --- right stick: gimbal --- */
+        gimbal = new Stick(Color.rgb(242, 178, 74), "云台");
+        FrameLayout.LayoutParams rp = new FrameLayout.LayoutParams(dp(206), dp(206), Gravity.BOTTOM | Gravity.RIGHT);
+        rp.setMargins(0, 0, dp(18), dp(14));
         root.addView(gimbal, rp);
 
-        /* centre column: launcher + gimbal helpers */
+        /* --- above the right stick: launcher, where the right thumb already is --- */
+        LinearLayout fireCol = new LinearLayout(this);
+        fireCol.setOrientation(LinearLayout.HORIZONTAL);
+        fireBtn = key("单发", Color.rgb(226, 92, 92), 82, 54);
+        burstBtn = key("三连", Color.rgb(226, 92, 92), 82, 54);
+        fireCol.addView(fireBtn); fireCol.addView(burstBtn);
+        FrameLayout.LayoutParams fp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.RIGHT);
+        fp.setMargins(0, 0, dp(20), dp(232));
+        root.addView(fireCol, fp);
+
+        /* --- above the left stick: gear --- */
+        LinearLayout gearCol = new LinearLayout(this);
+        gearCol.setOrientation(LinearLayout.HORIZONTAL);
+        gearBtn = key("中 60%", Color.rgb(140, 200, 140), 118, 50);
+        gearCol.addView(gearBtn);
+        FrameLayout.LayoutParams gp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.LEFT);
+        gp.setMargins(dp(20), 0, 0, dp(262));
+        root.addView(gearCol, gp);
+
+        /* --- bottom middle: gimbal helpers --- */
         LinearLayout mid = new LinearLayout(this);
         mid.setOrientation(LinearLayout.HORIZONTAL);
-        mid.setGravity(Gravity.CENTER);
-        fireBtn = small("单发", Color.rgb(232, 96, 96));
-        burstBtn = small("三连", Color.rgb(232, 96, 96));
-        homeBtn = small("回中", Color.rgb(120, 160, 220));
-        followBtn = small("跟谁", Color.rgb(120, 160, 220));
-        gearBtn = small("中速 60%", Color.rgb(140, 200, 140));
-        mid.addView(fireBtn); mid.addView(burstBtn); mid.addView(homeBtn); mid.addView(followBtn); mid.addView(gearBtn);
+        homeBtn = key("回中", Color.rgb(120, 160, 220), 92, 50);
+        followBtn = key("跟谁", Color.rgb(120, 160, 220), 92, 50);
+        mid.addView(homeBtn); mid.addView(followBtn);
         FrameLayout.LayoutParams mp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        mp.setMargins(0, 0, 0, dp(46));
+        mp.setMargins(0, 0, 0, dp(18));
         root.addView(mid, mp);
-
-        /* top-right: connection + safety */
-        LinearLayout right = new LinearLayout(this);
-        right.setOrientation(LinearLayout.VERTICAL);
-        right.setGravity(Gravity.RIGHT);
-        right.setPadding(dp(10), dp(8), dp(14), dp(8));
-        connectBtn = small("连接蓝牙", Color.rgb(90, 170, 230));
-        armBtn = small("解锁", Color.rgb(240, 210, 90));
-        stopBtn = small("急停", Color.rgb(220, 70, 70));
-        right.addView(connectBtn); right.addView(armBtn); right.addView(stopBtn);
-        root.addView(right, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.RIGHT));
 
         connectBtn.setOnClickListener(v -> { if (link == null) choose(); else disconnect("已断开"); });
         armBtn.setOnClickListener(v -> { if (link != null && verified && !armed) link.unlock(); });
@@ -139,7 +152,7 @@ public class Desk extends Activity implements Link.Sink {
         homeBtn.setOnClickListener(v -> { yaw10 = 900; pitch10 = 900; if (link != null) link.aim(900, 900); send('X', 0); });
         followBtn.setOnClickListener(v -> {
             followOn = !followOn;
-            followBtn.setText(followOn ? "跟随开" : "跟谁");
+            followBtn.setText(followOn ? "跟谁 开" : "跟谁");
             send('G', followOn ? 1 : 0);
         });
         gearBtn.setOnClickListener(v -> {
@@ -159,6 +172,7 @@ public class Desk extends Activity implements Link.Sink {
     private void stopDriving() {
         if (link != null) link.stop();
         armed = false;
+        yaw10 = clamp10(yaw10);
         if (drive != null) drive.reset();
         if (gimbal != null) gimbal.reset();
         render();
@@ -169,24 +183,24 @@ public class Desk extends Activity implements Link.Sink {
         t.setText(s); t.setTextSize(size); t.setTextColor(colour);
         return t;
     }
-    private Button small(String s, int colour) {
+    private Button key(String s, int colour, int w, int h) {
         Button b = new Button(this);
         b.setText(s); b.setTextSize(15); b.setAllCaps(false);
         b.setTextColor(Color.WHITE);
         b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(colour));
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(78), dp(52));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(w), dp(h));
         p.setMargins(dp(4), dp(4), dp(4), dp(4));
         b.setLayoutParams(p);
         return b;
     }
     private void paintHud() {
         if (hud == null) return;
-        hud.setText("云台目标 Yaw " + (yaw10 / 10.0f) + "°　Pitch " + (pitch10 / 10.0f)
-                + "°　回读 Yaw " + (echoYaw / 10.0f) + "°　Pitch " + (echoPitch / 10.0f)
-                + "°　发射 " + echoShot + " 发");
+        hud.setText("云台 " + (yaw10 / 10.0f) + "° / " + (pitch10 / 10.0f)
+                + "°（回读 " + (echoYaw / 10.0f) + "° / " + (echoPitch / 10.0f) + "°）"
+                + "　发射 " + echoShot + " 发");
     }
     private void render() {
-        connectBtn.setText(link == null ? "连接蓝牙" : "断开连接");
+        connectBtn.setText(link == null ? "连接" : "断开");
         armBtn.setEnabled(verified && !armed);
         stopBtn.setEnabled(link != null);
         fireBtn.setEnabled(armed);
@@ -214,10 +228,10 @@ public class Desk extends Activity implements Link.Sink {
 
     private void choose() {
         BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
-        if (adapter == null) { note("这台手机没有经典蓝牙"); return; }
-        if (!adapter.isEnabled()) { note("请先打开手机蓝牙，并在系统设置里和 JDY-31/HC-05 配对"); return; }
+        if (adapter == null) { note("这台手机没有经典蓝牙（BLE-only 机型不支持）"); return; }
+        if (!adapter.isEnabled()) { note("请先打开手机蓝牙，并在系统设置里配对 JDY-31 / HC-05（PIN 1234）"); return; }
         Set<BluetoothDevice> paired = adapter.getBondedDevices();
-        if (paired == null || paired.isEmpty()) { note("没有已配对的设备：先去系统蓝牙里配对 HC-05 / JDY-31（PIN 1234）"); return; }
+        if (paired == null || paired.isEmpty()) { note("没有已配对设备：先去系统蓝牙里配对 JDY-31 / HC-05（PIN 1234）"); return; }
         final List<BluetoothDevice> list = new ArrayList<>(paired);
         String[] names = new String[list.size()];
         for (int i = 0; i < list.size(); i++) names[i] = list.get(i).getName() + "\n" + list.get(i).getAddress();
@@ -276,12 +290,12 @@ public class Desk extends Activity implements Link.Sink {
         if (link != null) ui.post(tick);
     }
 
-    /** Round joystick: reports -1..1 on each axis, remembers its own finger. */
+    /** Round joystick: -1..1 on each axis, remembers its own finger, 6% dead zone. */
     static final class Stick extends View {
         private final Paint ring = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint face = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint knob = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint captionPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final String caption;
         private float nx, ny;
         private int pointer = -1;
@@ -290,32 +304,31 @@ public class Desk extends Activity implements Link.Sink {
             super(null);
             this.caption = caption;
             ring.setStyle(Paint.Style.STROKE);
-            ring.setStrokeWidth(6f);
+            ring.setStrokeWidth(5f);
             ring.setColor(colour);
-            face.setColor(Color.argb(46, Color.red(colour), Color.green(colour), Color.blue(colour)));
+            face.setColor(Color.argb(52, Color.red(colour), Color.green(colour), Color.blue(colour)));
             knob.setColor(colour);
-            text.setColor(colour);
-            text.setTextSize(34f);
-            text.setFakeBoldText(true);
+            captionPaint.setColor(colour);
+            captionPaint.setTextSize(30f);
+            captionPaint.setFakeBoldText(true);
         }
         float nx() { return nx; }
         float ny() { return ny; }
         void reset() { nx = 0; ny = 0; pointer = -1; invalidate(); }
 
         @Override protected void onDraw(Canvas c) {
-            float w = getWidth(), h = getHeight();
-            float cx = w / 2f, cy = h / 2f;
-            float r = Math.min(w, h) / 2f - 8f;
+            float cx = getWidth() / 2f, cy = getHeight() / 2f;
+            float r = Math.min(getWidth(), getHeight()) / 2f - 6f;
             c.drawCircle(cx, cy, r, face);
             c.drawCircle(cx, cy, r, ring);
-            c.drawLine(cx - r * 0.5f, cy, cx + r * 0.5f, cy, ring);
-            c.drawLine(cx, cy - r * 0.5f, cx, cy + r * 0.5f, ring);
-            c.drawCircle(cx + nx * r * 0.6f, cy + ny * r * 0.6f, r * 0.30f, knob);
-            c.drawText(caption, cx - text.measureText(caption) / 2f, cy + r + 26f, text);
+            c.drawLine(cx - r * 0.45f, cy, cx + r * 0.45f, cy, ring);
+            c.drawLine(cx, cy - r * 0.45f, cx, cy + r * 0.45f, ring);
+            c.drawCircle(cx + nx * r * 0.58f, cy + ny * r * 0.58f, r * 0.30f, knob);
+            c.drawText(caption, cx - captionPaint.measureText(caption) / 2f, cy + r * 0.16f + 10f, captionPaint);
         }
         @Override public boolean onTouchEvent(MotionEvent e) {
             float cx = getWidth() / 2f, cy = getHeight() / 2f;
-            float r = Math.min(getWidth(), getHeight()) / 2f - 8f;
+            float r = Math.min(getWidth(), getHeight()) / 2f - 6f;
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                 case MotionEvent.ACTION_POINTER_DOWN: {
@@ -347,8 +360,10 @@ public class Desk extends Activity implements Link.Sink {
         private void track(float dx, float dy, float r) {
             float len = (float) Math.hypot(dx, dy);
             float k = len > r ? r / len : 1f;
-            nx = dx * k / r;
-            ny = dy * k / r;
+            float ux = dx * k / r, uy = dy * k / r;
+            /* small dead zone so a resting thumb does not creep */
+            nx = Math.abs(ux) < 0.06f ? 0f : ux;
+            ny = Math.abs(uy) < 0.06f ? 0f : uy;
             invalidate();
         }
     }

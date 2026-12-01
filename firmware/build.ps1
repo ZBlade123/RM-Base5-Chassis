@@ -29,9 +29,13 @@ try {
         RunArm 'armcc.exe' ($flags + @("-DRR_ALT=$alt",'-DCAR_EXT=1','board.c','-o','board-car.o'))
         RunArm 'armlink.exe' @('--cpu','Cortex-M3','--library_type=microlib','--scatter','base.sct','--entry','Reset_Handler','--strict','startup.o','base.o','board-car.o','car.o','gimbal.o','shooter.o','carhw.o','-o',"$carName.axf")
         RunArm 'fromelf.exe' @('--i32combined',"--output=$carName.hex","$carName.axf")
-        Copy-Item -LiteralPath "$name.hex","$name.axf","$carName.hex","$carName.axf" -Destination $release -Force
         $keilOut=[IO.Directory]::CreateDirectory((Join-Path $root "keil-out\$profile")).FullName
-        Copy-Item -LiteralPath "$name.axf","$carName.axf" -Destination $keilOut -Force
+        Copy-Item -LiteralPath "$name.hex","$name.axf","$carName.hex","$carName.axf" -Destination $keilOut -Force
+        # release/ only carries the image people actually flash on this board.
+        # Other profiles stay in keil-out/ so nobody flashes the wrong hex by mistake.
+        if ($profile -eq 'PCB1103') {
+            Copy-Item -LiteralPath "$carName.hex" -Destination $release -Force
+        }
     }
 } finally { Pop-Location }
 & (Join-Path $PSScriptRoot 'project.ps1')
