@@ -1,0 +1,29 @@
+# 构建中间产物
+keil-out/
+Objects/
+Listings/
+DebugConfig/
+android/build/
+_tunnel.log
+_tunnel.err
+
+# Keil / ArmCC
+*.o
+*.d
+*.crf
+*.dep
+*.lnp
+*.axf
+*.map
+*.lst
+*.htm
+*.iex
+*.bak
+*.uvguix.*
+*.build_log.htm
+
+# 编辑器与系统
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini

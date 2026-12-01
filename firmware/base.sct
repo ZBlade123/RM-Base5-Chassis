@@ -1,0 +1,4 @@
+LR_ROM 0x08000000 0x10000 {
+  ER_ROM 0x08000000 0x10000 { startup.o (RESET, +First) *(InRoot$$Sections) .ANY (+RO) }
+  RW_RAM 0x20000000 0x5000 { .ANY (+RW +ZI) }
+}

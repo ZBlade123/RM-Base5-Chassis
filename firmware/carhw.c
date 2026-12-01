@@ -1,0 +1,124 @@
+/* Register-level hardware edge for the vehicle layer: gimbal + launcher.
+   Same style as board.c: no HAL, no CMSIS, 8 MHz internal clock assumed. */
+#include "carhw.h"
+
+#ifndef REG
+#define REG(a) (*(volatile uint32_t *)(a))
+#endif
+
+#define RCC 0x40021000u
+#define PA  0x40010800u
+#define PB  0x40010C00u
+#define TIM1 0x40012C00u
+#define TIM3 0x40000400u
+#define U3   0x40004800u
+
+#ifndef CAR_BUS_ID_YAW
+#define CAR_BUS_ID_YAW 1
+#endif
+#ifndef CAR_BUS_ID_PITCH
+#define CAR_BUS_ID_PITCH 2
+#endif
+#define CAR_PB14 14u
+#define CAR_PB10 10u
+
+static void mode(uint32_t port, unsigned pin, unsigned config) {
+    uint32_t reg = port + 4u * (pin / 8u), shift = 4u * (pin % 8u);
+    REG(reg) = (REG(reg) & ~(15u << shift)) | (config << shift);
+}
+static void level(uint32_t port, unsigned pin, int on) {
+    REG(port + 0x10) = 1u << (on ? pin : pin + 16u);
+}
+static uint16_t pulse_of(int16_t deg10) {
+    uint32_t span;
+    if (deg10 < 0) deg10 = 0;
+    if (deg10 > 1800) deg10 = 1800;
+    span = (uint32_t)deg10 * 2000u / 1800u;      /* 0..2000 us above the minimum */
+    return (uint16_t)(CARHW_PULSE_MIN_US + span);
+}
+
+#if GIMBAL_MODE == 2
+static void u3_send(const char *s, unsigned n) {
+    unsigned i;
+    for (i = 0; i < n; ++i) {
+        uint32_t guard = 20000u;
+        while (!(REG(U3) & (1u << 7)) && --guard) { }
+        REG(U3 + 4) = (uint8_t)s[i];
+    }
+}
+#endif
+
+/* #001P1500T200! -- fixed width, no printf in the firmware. Exported so the
+   host test can check the exact bytes without a serial port. */
+void carhw_bus_frame(char *out, unsigned id, uint16_t us, uint16_t travel) {
+    out[0] = '#';
+    out[1] = (char)('0' + id / 100u);
+    out[2] = (char)('0' + (id / 10u) % 10u);
+    out[3] = (char)('0' + id % 10u);
+    out[4] = 'P';
+    out[5] = (char)('0' + (us / 1000u) % 10u);
+    out[6] = (char)('0' + (us / 100u) % 10u);
+    out[7] = (char)('0' + (us / 10u) % 10u);
+    out[8] = (char)('0' + us % 10u);
+    out[9] = 'T';
+    out[10] = (char)('0' + (travel / 1000u) % 10u);
+    out[11] = (char)('0' + (travel / 100u) % 10u);
+    out[12] = (char)('0' + (travel / 10u) % 10u);
+    out[13] = (char)('0' + travel % 10u);
+    out[14] = '!';
+}
+
+void carhw_bus_raw(const char *s, unsigned n) {
+#if GIMBAL_MODE == 2
+    u3_send(s, n);
+#else
+    (void)s; (void)n;
+#endif
+}
+
+void carhw_init(void) {
+    REG(RCC + 0x18) |= (1u << 11) | (1u << 2) | (1u << 3);   /* TIM1, IOPA, IOPB */
+    REG(RCC + 0x1C) |= (1u << 1);                            /* TIM3 */
+    level(PB, CAR_PB14, 0);
+    mode(PB, CAR_PB14, 2);                                   /* launcher trigger */
+
+#if GIMBAL_MODE == 2
+    REG(RCC + 0x1C) |= (1u << 18);                           /* USART3 */
+    mode(PB, CAR_PB10, 0xB);                                 /* AF push-pull 50 MHz */
+    REG(U3 + 0x08) = 69;                                     /* 115200 @ 8 MHz (+0.2 %) */
+    REG(U3 + 0x0C) = (1u << 13) | (1u << 3);                 /* UE | TE */
+#else
+    /* 1 MHz counter, 20 ms period, PWM mode 1 on both channels. */
+    REG(TIM1 + 0x28) = 7; REG(TIM1 + 0x2C) = 19999;
+    REG(TIM1 + 0x18) = 0x68;                                 /* OC1M=110, OC1PE */
+    REG(TIM1 + 0x20) = 0x0001;                               /* CC1E */
+    REG(TIM1 + 0x44) = 0x8000;                               /* BDTR: MOE */
+    REG(TIM1 + 0x14) = 1; REG(TIM1) = 1;
+    mode(PA, 8, 0xB);
+
+    REG(TIM3 + 0x28) = 7; REG(TIM3 + 0x2C) = 19999;
+    REG(TIM3 + 0x1C) = 0x68;                                 /* OC3M=110, OC3PE */
+    REG(TIM3 + 0x20) = 0x0100;                               /* CC3E */
+    REG(TIM3 + 0x14) = 1; REG(TIM3) = 1;
+    mode(PB, 0, 0xB);
+#endif
+}
+
+void gimbal_hw_set(uint8_t axis, int16_t deg10, uint16_t travel_ms) {
+    uint16_t us = pulse_of(deg10);
+#if GIMBAL_MODE == 2
+    char frame[15];
+    unsigned id = (axis == GIMBAL_HW_YAW) ? CAR_BUS_ID_YAW : CAR_BUS_ID_PITCH;
+    if (travel_ms > 9999u) travel_ms = 9999u;
+    carhw_bus_frame(frame, id, us, travel_ms);
+    u3_send(frame, 15);
+#else
+    if (axis == GIMBAL_HW_YAW) REG(TIM1 + 0x34) = us;
+    else REG(TIM3 + 0x3C) = us;
+    (void)travel_ms;
+#endif
+}
+
+void shooter_hw_level(uint8_t on) {
+    level(PB, CAR_PB14, on ? 1 : 0);
+}
