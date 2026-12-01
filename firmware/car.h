@@ -18,13 +18,20 @@
  * Vehicle letters (handled here):
  *   Y  set gimbal yaw    P  set gimbal pitch    X  gimbal to centre
  *   F  fire (0 stop, 1 single, 2 three-round burst)
- *   Q  query (0 chassis lock, 1 yaw, 2 pitch, 3 shooter)
+ *   V  analog drive      (value = vx_code<<6 | vy_code, 6 bits each, 31 = centre)
+ *   Z  analog rotation   (value = wz + 1000, so 1000 = no rotation)
+ *   G  follow mode       (0 = chassis frame, 1 = drive relative to the gimbal)
+ *   Q  query (0 chassis lock, 1 yaw, 2 pitch, 3 shooter,
+ *             4 drive vector, 5 rotation, 6 armed+session, 7 follow)
+ *   I  bus servo id
  *
  * For the new letters the seq+payload nibble carry a 12-bit value (0..4095);
  * replies echo the letter in lower case and carry the accepted value the same
  * way. Chassis sequence numbering is left completely alone.
  */
 enum { CAR_VALUE_MAX = 4095, CAR_LINK_MS = BASE_TIMEOUT_MS };
+/* Flip to -1 when follow mode drives the wrong way on the real chassis. */
+enum { CAR_FOLLOW_SIGN = 1 };
 
 void car_init(void);
 void car_tick(Base *base, uint32_t now);

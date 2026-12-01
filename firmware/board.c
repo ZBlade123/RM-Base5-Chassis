@@ -46,10 +46,11 @@ static const Motor motors[4]={
 static void pin(uint32_t port, unsigned n, int on) {
     REG(port+0x10)=1u<<(on?n:n+16u);
 }
-static void outputs(uint8_t dir, uint32_t now) {
+/* Wheel duties in, motor pins and PWM out. Kept separate from the demand so the
+   discrete table and the analog mix share the reversal guard. */
+static void drive(const int16_t wheels[4], uint32_t now) {
     static int8_t prior[4]; static uint32_t last_on[4];
-    int16_t wheels[4]; unsigned i;
-    base_wheels(dir,wheels);
+    unsigned i;
     for(i=0;i<4;++i){
         const Motor *m=&motors[i]; int v=wheels[i]*m->sign;
         int sign=(v>0)-(v<0);
@@ -57,6 +58,18 @@ static void outputs(uint8_t dir, uint32_t now) {
         if(!sign){REG(TIM2+0x34u+4u*m->ch)=0;pin(m->a,m->x,0);pin(m->b,m->y,0);}
         else {pin(m->a,m->x,sign>0);pin(m->b,m->y,sign<0);REG(TIM2+0x34u+4u*m->ch)=(uint32_t)(v<0?-v:v);prior[i]=(int8_t)sign;last_on[i]=now;}
     }
+}
+/* Discrete seven-direction request (the original chassis behaviour). */
+static void outputs(uint8_t dir, uint32_t now) {
+    int16_t wheels[4];
+    base_wheels(dir,wheels);
+    drive(wheels,now);
+}
+/* Analog request from the vehicle layer: same driver, continuous duty. */
+static void outputs_base(const Base *base, uint32_t now) {
+    int16_t wheels[4];
+    base_mix(base,wheels);
+    drive(wheels,now);
 }
 static void init(void) {
     unsigned i;
@@ -75,10 +88,11 @@ static void init(void) {
     REG(0xE000E014u)=7999; REG(0xE000E018u)=0; REG(0xE000E010u)=7;
     REG(IWDG)=0xCCCC; REG(IWDG)=0x5555;REG(IWDG+4)=3;REG(IWDG+8)=625;
     while(REG(IWDG+12)&3u){} REG(IWDG)=0xAAAA;
+    outputs(0,0);   /* explicit all-stop before the loop takes over */
 }
 int main(void){
     Base b={0}; BaseReader reader={0}; char reply[BASE_FRAME];
-    unsigned sent=BASE_FRAME; uint8_t applied=255; uint32_t last=0, last_byte=0;
+    unsigned sent=BASE_FRAME; uint32_t last=0, last_byte=0;
     init();
 #if CAR_EXT
     car_init();
@@ -111,7 +125,7 @@ int main(void){
             }
         }
         if(now!=last)REG(IWDG)=0xAAAA;
-        if(applied!=b.direction || now!=last){outputs(b.direction,now);applied=b.direction;last=now;}
+        if(now!=last){outputs_base(&b,now);last=now;}
         if(sent<BASE_FRAME && (REG(U1)&(1u<<7)))REG(U1+4)=(uint8_t)reply[sent++];
     }
 }

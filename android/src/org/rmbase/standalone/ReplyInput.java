@@ -15,6 +15,9 @@ final class ReplyInput implements Runnable {
     private boolean ext;
     private char extOp;
     private int extValue;
+    private char lastLetter;
+    private int lastValue;
+    private long lastFrameMs;
     private IOException failure;
     private long bytes;
 
@@ -41,6 +44,13 @@ final class ReplyInput implements Runnable {
     }
 
     synchronized int lastValue() { return extValue; }
+
+    /** Newest frame heard from the car, whatever it was answering. */
+    synchronized char letter() { return lastLetter; }
+
+    synchronized int value() { return lastValue; }
+
+    synchronized long frameAge(long nowMs) { return lastFrameMs == 0 ? -1 : nowMs - lastFrameMs; }
 
     synchronized long bytes() { return bytes; }
 
@@ -71,14 +81,20 @@ final class ReplyInput implements Runnable {
                     if (canceled) return;
                     bytes += n;
                     for (int i = 0; i < n; i++) {
-                        if (parser.push(chunk[i] & 255) && expecting && (ext
-                                ? Wire.extConfirmed(parser.data, session, extOp)
-                                : Wire.confirmed(parser.data, session, sequence, direction, armed))) {
-                            if (ext) extValue = Wire.valueOf(parser.data);
-                            expecting = false;
-                            matched = true;
-                            notifyAll();
-                        }
+                        if (!parser.push(chunk[i] & 255)) continue;
+                        byte[] d = parser.data;
+                        if (!Wire.valid(d, session)) continue;
+                        lastLetter = (char) d[3];
+                        lastValue = Wire.valueOf(d);
+                        lastFrameMs = System.currentTimeMillis();
+                        if (!expecting) continue;
+                        boolean hit = ext ? lastLetter == extOp
+                                         : Wire.confirmed(d, session, sequence, direction, armed);
+                        if (!hit) continue;
+                        if (ext) extValue = lastValue;
+                        expecting = false;
+                        matched = true;
+                        notifyAll();
                     }
                 }
             }

@@ -96,6 +96,7 @@ try {
         $parts = $item.Trim() -split '\s+'
         $head = $parts[0].ToLower()
         $arg = if ($parts.Count -gt 1) { [int]$parts[1] } else { 0 }
+        $arg2 = if ($parts.Count -gt 2) { [int]$parts[2] } else { 0 }
         switch ($head) {
             'hs' { Send (New-Frame 'H' $session 0) '握手 H'; $seq = 0 }
             'arm' { $seq++; Send (New-Frame 'A' $session ($seq * 16)) '解锁 A' }
@@ -114,6 +115,22 @@ try {
             'q1' { Send (New-Frame 'Q' $session 1) '查询 Yaw' }
             'q2' { Send (New-Frame 'Q' $session 2) '查询 Pitch' }
             'q3' { Send (New-Frame 'Q' $session 3) '查询 发射' }
+            'q4' { Send (New-Frame 'Q' $session 4) '查询 行驶矢量' }
+            'q5' { Send (New-Frame 'Q' $session 5) '查询 自转' }
+            'q6' { Send (New-Frame 'Q' $session 6) '查询 解锁/会话' }
+            'q7' { Send (New-Frame 'Q' $session 7) '查询 跟随' }
+            'v' {
+                if ($arg -lt -1000 -or $arg -gt 1000 -or $arg2 -lt -1000 -or $arg2 -gt 1000) { throw 'V 两个轴各 -1000..1000' }
+                $xc = 31 + [int][Math]::Round($arg * 31 / 1000)
+                $yc = 31 + [int][Math]::Round($arg2 * 31 / 1000)
+                $xc = [Math]::Max(0, [Math]::Min(63, $xc)); $yc = [Math]::Max(0, [Math]::Min(63, $yc))
+                Send (New-Frame 'V' $session (($xc -shl 6) -bor $yc)) "模拟行驶 vx=$arg vy=$arg2"
+            }
+            'rot' {
+                if ($arg -lt -1000 -or $arg -gt 1000) { throw '自转 -1000..1000' }
+                Send (New-Frame 'Z' $session ($arg + 1000)) "模拟自转 wz=$arg"
+            }
+            'follow' { Send (New-Frame 'G' $session $arg) "跟随 G=$arg（0 车体系 / 1 云台系）" }
             default { "跳过未知指令：$item" }
         }
         Start-Sleep -Milliseconds 40

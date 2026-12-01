@@ -211,6 +211,132 @@ int main(void) {
         assert(fresh.session == SESSION);      /* the vehicle layer leaves it alone */
         assert(base_receive(&fresh, req, 20, rep2) == 0);   /* the chassis parser no */
     }
-    printf("PASS: vehicle layer routing, session guard, slew limits, launcher timing\n");
+    /* 16. analog drive: V carries 6 bits per axis with 31 as centre */
+    {
+        Base c;
+        char r2[BASE_FRAME];
+        int16_t w[4];
+        memset(&c, 0, sizeof c);
+        build(req, 'H', SESSION, 0);
+        assert(base_receive(&c, req, 10, r2) == 1);
+        /* a locked chassis must not be drivable through the analog letters */
+        build(req, 'V', SESSION, (uint16_t)((62 << 6) | 31));
+        assert(car_route(&c, req, 15, r2) == 1 && r2[3] == 'l');
+        assert(c.vx == 0 && c.vy == 0);
+        build(req, 'A', SESSION, 0x010);                        /* seq 1, unlock */
+        assert(base_receive(&c, req, 15, r2) == 1 && c.armed == 1);
+        build(req, 'V', SESSION, (uint16_t)((62 << 6) | 31));   /* vx = +1000 */
+        assert(car_route(&c, req, 20, r2) == 1 && r2[3] == 'v');
+        assert(c.vx == 1000 && c.vy == 0 && c.direction == 0);
+        base_mix(&c, w);
+        assert(w[0] == 999 && w[1] == 999 && w[2] == 999 && w[3] == 999);
+        build(req, 'V', SESSION, (uint16_t)((31 << 6) | 62));   /* vy = +1000 (left) */
+        assert(car_route(&c, req, 30, r2) == 1);
+        base_mix(&c, w);
+        assert(w[0] == -999 && w[1] == 999 && w[2] == -999 && w[3] == 999);
+        build(req, 'V', SESSION, (uint16_t)((62 << 6) | 62));   /* forward-left */
+        assert(car_route(&c, req, 40, r2) == 1);
+        base_mix(&c, w);
+        assert(w[0] == 0 && w[1] == 999 && w[2] == 0 && w[3] == 999);   /* normalised */
+        build(req, 'Z', SESSION, (uint16_t)(BASE_AXIS_MAX + 1000));     /* wz = +1000 */
+        assert(car_route(&c, req, 50, r2) == 1 && r2[3] == 'z');
+        assert(c.wz == 1000 && c.vx == 1000 && c.vy == 1000);
+        base_mix(&c, w);
+        assert(w[0] == -333 && w[1] == 333 && w[2] == 333 && w[3] == 999);   /* peak 3000 */
+        build(req, 'V', SESSION, (uint16_t)((31 << 6) | 31));   /* stick centred */
+        assert(car_route(&c, req, 60, r2) == 1);
+        build(req, 'Z', SESSION, (uint16_t)BASE_AXIS_MAX);
+        assert(car_route(&c, req, 70, r2) == 1);
+        assert(c.vx == 0 && c.vy == 0 && c.wz == 0);
+        base_mix(&c, w);
+        assert(w[0] == 0 && w[1] == 0 && w[2] == 0 && w[3] == 0);
+        /* the discrete table still wins when a direction is set */
+        c.direction = 1;
+        base_mix(&c, w);
+        assert(w[0] == 300 && w[1] == 300 && w[2] == 300 && w[3] == 300);
+        c.direction = 0;
+
+        /* 17. analog echo and lock state */
+        build(req, 'Q', SESSION, 4);
+        assert(car_route(&c, req, 80, r2) == 1 && r2[3] == 'm');
+        build(req, 'Q', SESSION, 5);
+        assert(car_route(&c, req, 90, r2) == 1 && r2[3] == 'n');
+        build(req, 'Q', SESSION, 6);
+        assert(car_route(&c, req, 100, r2) == 1 && r2[3] == 'o');
+
+        /* 18. an extension frame also feeds the chassis watchdog */
+        {
+            Base hb;
+            memset(&hb, 0, sizeof hb);
+            hb.session = SESSION; hb.armed = 1; hb.last_ms = 5000;
+            build(req, 'Q', SESSION, 0);
+            assert(car_route(&hb, req, 5200, r2) == 1);
+            assert(hb.last_ms == 5200);
+            base_tick(&hb, 5500);
+            assert(hb.session == SESSION);          /* 300 ms: still alive */
+            base_tick(&hb, 5560);
+            assert(hb.session == 0);                /* 360 ms: dropped */
+        }
+        /* 19. base_receive() must not accept an analog frame (dispatch order) */
+        {
+            Base probe;
+            memset(&probe, 0, sizeof probe);
+            build(req, 'H', SESSION, 0);
+            assert(base_receive(&probe, req, 10, r2) == 1);
+            build(req, 'V', SESSION, (uint16_t)((62 << 6) | 31));
+            assert(base_receive(&probe, req, 20, r2) == 0);
+            assert(probe.vx == 0);
+        }
+    }
+    /* 20. follow mode: the same stick push is interpreted against the gimbal */
+    {
+        Base c;
+        char r2[BASE_FRAME];
+        int16_t w[4];
+        uint32_t t;
+        int i;
+        memset(&c, 0, sizeof c);
+        build(req, 'H', SESSION, 0);
+        assert(base_receive(&c, req, 10, r2) == 1);
+        build(req, 'A', SESSION, 0x010);                        /* seq 1, unlock */
+        assert(base_receive(&c, req, 15, r2) == 1 && c.armed == 1);
+        build(req, 'G', SESSION, 1);
+        assert(car_route(&c, req, 20, r2) == 1 && r2[3] == 'g' && value_of(r2) == 1);
+        build(req, 'Q', SESSION, 7);
+        assert(car_route(&c, req, 30, r2) == 1 && r2[3] == 'g' && value_of(r2) == 1);
+        /* gimbal straight ahead: follow changes nothing */
+        build(req, 'Y', SESSION, 900);
+        assert(car_route(&c, req, 40, r2) == 1);
+        build(req, 'V', SESSION, (uint16_t)((62 << 6) | 31));
+        assert(car_route(&c, req, 50, r2) == 1);
+        assert(c.vx > 990 && c.vx <= 1000 && c.vy >= -1 && c.vy <= 1);
+        /* gimbal 90 deg: forward becomes a sideways drive (900 -> 1800 takes 15 ticks) */
+        t = 60;
+        build(req, 'Y', SESSION, 1800);
+        assert(car_route(&c, req, t, r2) == 1);
+        for (i = 0; i < 15; ++i) { t += 20; car_tick(&c, t); }
+        assert(car_yaw10() == 1800);
+        build(req, 'V', SESSION, (uint16_t)((62 << 6) | 31));
+        assert(car_route(&c, req, t, r2) == 1);
+        assert(c.vx >= -2 && c.vx <= 2 && c.vy >= 990 && c.vy <= 1000);
+        base_mix(&c, w);
+        assert(w[0] == -999 && w[1] == 999 && w[2] == -999 && w[3] == 999);
+        /* 45 deg: the push splits evenly */
+        build(req, 'Y', SESSION, 1350);
+        assert(car_route(&c, req, t, r2) == 1);
+        for (i = 0; i < 8; ++i) { t += 20; car_tick(&c, t); }
+        assert(car_yaw10() == 1350);
+        build(req, 'V', SESSION, (uint16_t)((62 << 6) | 31));
+        assert(car_route(&c, req, t, r2) == 1);
+        assert(c.vx >= 700 && c.vx <= 712 && c.vy >= 700 && c.vy <= 712);
+        /* follow off: back to the chassis frame */
+        build(req, 'G', SESSION, 0);
+        assert(car_route(&c, req, t, r2) == 1 && value_of(r2) == 0);
+        build(req, 'V', SESSION, (uint16_t)((62 << 6) | 31));
+        assert(car_route(&c, req, t, r2) == 1);
+        assert(c.vx > 990 && c.vy >= -1 && c.vy <= 1);
+    }
+    printf("PASS: vehicle layer routing, analog drive, follow frame, watchdog, launcher timing\n");
     return 0;
 }
+

@@ -40,8 +40,25 @@ final class Wire {
         if(s!=session)return false;
         return crc(r,15)==(hexValue(r[15])*16+hexValue(r[16]));
     }
+    /** Any well-formed frame belonging to this session, whatever its letter. */
+    static boolean valid(byte[] r,int session){
+        if(r.length!=SIZE||r[0]!=126||r[1]!=66||r[2]!=53||r[17]!=10)return false;
+        int s=0;
+        for(int i=4;i<=16;i++){if(hexValue(r[i])<0)return false;}
+        for(int i=4;i<12;i++) s=(s<<4)|hexValue(r[i]);
+        if(s!=session)return false;
+        return crc(r,15)==(hexValue(r[15])*16+hexValue(r[16]));
+    }
     static int valueOf(byte[] r){
         return (hexValue(r[12])<<8)|(hexValue(r[13])<<4)|hexValue(r[14]);
+    }
+    /** Analog drive packing: 6 bits per axis, 31 = centred. */
+    static int stick(int vx,int vy){
+        int xc=31+Math.round(vx*31f/1000f);
+        int yc=31+Math.round(vy*31f/1000f);
+        if(xc<0)xc=0; if(xc>63)xc=63;
+        if(yc<0)yc=0; if(yc>63)yc=63;
+        return (xc<<6)|yc;
     }
     static final class Reader {
         final byte[] data=new byte[SIZE]; int used;

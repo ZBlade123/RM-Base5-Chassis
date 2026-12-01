@@ -3,116 +3,353 @@ package org.rmbase.standalone;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.bluetooth.*;
+import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothDevice;
+import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
+import android.graphics.Canvas;
 import android.graphics.Color;
-import android.graphics.Typeface;
-import android.os.*;
-import android.view.*;
-import android.widget.*;
-import java.util.*;
+import android.graphics.Paint;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.View;
+import android.widget.Button;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
 
+/**
+ * Gamepad-style desk for the Base5 car.
+ *
+ * Two on-screen sticks (left = drive, right = gimbal) plus the launcher and the
+ * safety switches. Everything is streamed as vehicle-layer frames: V/Z for the
+ * analog chassis and Y/P for the absolute gimbal angle, so the phone drives the
+ * car the same way a real RM infantry controller does.
+ */
 public class Desk extends Activity implements Link.Sink {
-    private final Handler ui=new Handler(Looper.getMainLooper());
-    private TextView status,detail;
-    private Button connect,unlock,stop,centre,single,burst,readYaw,readShot;
-    private final Button[] directions=new Button[7];
-    private Button yawLeft,yawRight,pitchUp,pitchDown;
+    private static final int REQ_BT = 41;
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    private TextView status, hud;
+    private Button connectBtn, armBtn, stopBtn, fireBtn, burstBtn, homeBtn, followBtn, gearBtn;
+    private Stick drive, gimbal;
     private Link link;
-    private int held;
-    private int yaw10=900,pitch10=900;
-    private boolean verified, armed, active;
-    private int dp(int v){return Math.round(getResources().getDisplayMetrics().density*v);}
-    private final Runnable pulse=new Runnable(){public void run(){if(link!=null)link.beat();if(active)ui.postDelayed(this,50);}};
-    private TextView text(String s,int size){TextView v=new TextView(this);v.setText(s);v.setTextSize(size);v.setTextColor(Color.rgb(22,44,58));return v;}
-    private Button button(String s){Button b=new Button(this);b.setText(s);b.setTextSize(17);b.setAllCaps(false);return b;}
-    private LinearLayout row(LinearLayout root){LinearLayout r=new LinearLayout(this);r.setMotionEventSplittingEnabled(false);root.addView(r);return r;}
-    private void cell(LinearLayout r, View v){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,dp(56),1);p.setMargins(dp(2),dp(2),dp(2),dp(2));r.addView(v,p);}
-    @Override public void onCreate(Bundle b){super.onCreate(b);
-        ScrollView scroll=new ScrollView(this);LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setPadding(dp(16),dp(16),dp(16),dp(16));root.setBackgroundColor(Color.rgb(245,249,250));scroll.addView(root);setContentView(scroll);
-        TextView title=text("RM 底盘",30);title.setTypeface(Typeface.DEFAULT,Typeface.BOLD);root.addView(title);
-        status=text("未连接",17);status.setMinHeight(dp(70));status.setGravity(Gravity.CENTER_VERTICAL);root.addView(status);
-        LinearLayout links=row(root);connect=button("连接蓝牙");cell(links,connect);unlock=button("解锁驾驶");cell(links,unlock);
-        connect.setOnClickListener(v->{if(link==null)choose();else disconnect("已断开");});
-        unlock.setOnClickListener(v->{if(link!=null&&verified&&!armed&&held==0)link.unlock();});
-        root.addView(text("行驶 · 按住方向，松手停车",17));
-        LinearLayout first=row(root);drive(first,5,"左转");drive(first,1,"前进");drive(first,6,"右转");
-        LinearLayout second=row(root);drive(second,3,"左移");drive(second,2,"后退");drive(second,4,"右移");
-        stop=button("急停并锁定");stop.setTextColor(Color.WHITE);stop.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.rgb(164,46,50)));root.addView(stop,new LinearLayout.LayoutParams(-1,dp(64)));stop.setOnClickListener(v->stopDriving());
+    private boolean verified, armed, followOn;
+    private int gear = 1, yaw10 = 900, pitch10 = 900, echoYaw = 900, echoPitch = 900, echoShot = 0;
+    private long lastTick;
+    private final float[] speedMul = { 0.30f, 0.60f, 1.00f };
+    private final String[] speedName = { "慢速 30%", "中速 60%", "全速 100%" };
 
-        root.addView(text("云台 · 每按一次 15°（Yaw "+yaw10/10+"°，Pitch "+pitch10/10+"°）",17));
-        LinearLayout yawRow=row(root);
-        yawLeft=button("云台左");yawRight=button("云台右");
-        cell(yawRow,yawLeft);cell(yawRow,yawRight);
-        yawLeft.setOnClickListener(v->nudge(true,-150));
-        yawRight.setOnClickListener(v->nudge(true,150));
-        LinearLayout pitchRow=row(root);
-        pitchDown=button("低头");pitchUp=button("抬头");
-        cell(pitchRow,pitchDown);cell(pitchRow,pitchUp);
-        pitchDown.setOnClickListener(v->nudge(false,-150));
-        pitchUp.setOnClickListener(v->nudge(false,150));
-        LinearLayout aimRow=row(root);
-        centre=button("云台回中");single=button("单发");burst=button("三连发");
-        cell(aimRow,centre);cell(aimRow,single);cell(aimRow,burst);
-        centre.setOnClickListener(v->{yaw10=900;pitch10=900;send('X',0);});
-        single.setOnClickListener(v->send('F',1));
-        burst.setOnClickListener(v->send('F',2));
-        LinearLayout readRow=row(root);
-        readYaw=button("读云台");readShot=button("读发射");
-        cell(readRow,readYaw);cell(readRow,readShot);
-        readYaw.setOnClickListener(v->send('Q',1));
-        readShot.setOnClickListener(v->send('Q',3));
+    private int dp(float v) { return Math.round(getResources().getDisplayMetrics().density * v); }
 
-        detail=text("云台与发射需要车载版固件（Base5-Car-*.hex）",15);
-        detail.setMinHeight(dp(48));root.addView(detail);
+    private final Runnable tick = new Runnable() {
+        public void run() {
+            long now = SystemClock.elapsedRealtime();
+            float dt = lastTick == 0 ? 0.02f : Math.min(0.08f, (now - lastTick) / 1000f);
+            lastTick = now;
+            if (link != null) {
+                link.beat();
+                float x = drive.nx(), y = drive.ny();
+                float mul = speedMul[gear] * 1000f;
+                link.vector(Math.round(-y * mul), Math.round(-x * mul));
+                float gx = gimbal.nx(), gy = gimbal.ny();
+                if (gx != 0f || gy != 0f) {
+                    yaw10 = clamp10(yaw10 + Math.round(-gx * 2500f * dt));
+                    pitch10 = clamp10(pitch10 + Math.round(-gy * 1800f * dt));
+                    link.aim(yaw10, pitch10);
+                }
+                char letter = link.letter();
+                int value = link.value();
+                if (letter == 'y' || letter == 'j') echoYaw = value;
+                if (letter == 'p' || letter == 'k') echoPitch = value;
+                if (letter == 'f' || letter == 'l') echoShot = value;
+            }
+            paintHud();
+            ui.postDelayed(this, 40);
+        }
+    };
+
+    private static int clamp10(int v) { return v < 0 ? 0 : (v > 1800 ? 1800 : v); }
+
+    @Override public void onCreate(Bundle b) {
+        super.onCreate(b);
+        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(Color.rgb(10, 18, 26));
+        setContentView(root);
+
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.VERTICAL);
+        top.setPadding(dp(14), dp(10), dp(14), dp(4));
+        status = label("未连接　先看 docs：手机连 JDY-31 的“传出”串口", 15, Color.rgb(180, 214, 226));
+        hud = label("行驶摇杆：上下前后　左右平移　|　云台摇杆：上下俯仰　左右偏航", 13, Color.rgb(120, 168, 186));
+        top.addView(status);
+        top.addView(hud);
+        root.addView(top, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
+
+        /* left stick: drive */
+        drive = new Stick(Color.rgb(64, 190, 160), "行驶");
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(250), dp(250), Gravity.BOTTOM | Gravity.LEFT);
+        lp.setMargins(dp(24), 0, 0, dp(20));
+        root.addView(drive, lp);
+
+        /* right stick: gimbal */
+        gimbal = new Stick(Color.rgb(240, 176, 72), "云台");
+        FrameLayout.LayoutParams rp = new FrameLayout.LayoutParams(dp(210), dp(210), Gravity.BOTTOM | Gravity.RIGHT);
+        rp.setMargins(0, 0, dp(24), dp(28));
+        root.addView(gimbal, rp);
+
+        /* centre column: launcher + gimbal helpers */
+        LinearLayout mid = new LinearLayout(this);
+        mid.setOrientation(LinearLayout.HORIZONTAL);
+        mid.setGravity(Gravity.CENTER);
+        fireBtn = small("单发", Color.rgb(232, 96, 96));
+        burstBtn = small("三连", Color.rgb(232, 96, 96));
+        homeBtn = small("回中", Color.rgb(120, 160, 220));
+        followBtn = small("跟谁", Color.rgb(120, 160, 220));
+        gearBtn = small("中速 60%", Color.rgb(140, 200, 140));
+        mid.addView(fireBtn); mid.addView(burstBtn); mid.addView(homeBtn); mid.addView(followBtn); mid.addView(gearBtn);
+        FrameLayout.LayoutParams mp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        mp.setMargins(0, 0, 0, dp(46));
+        root.addView(mid, mp);
+
+        /* top-right: connection + safety */
+        LinearLayout right = new LinearLayout(this);
+        right.setOrientation(LinearLayout.VERTICAL);
+        right.setGravity(Gravity.RIGHT);
+        right.setPadding(dp(10), dp(8), dp(14), dp(8));
+        connectBtn = small("连接蓝牙", Color.rgb(90, 170, 230));
+        armBtn = small("解锁", Color.rgb(240, 210, 90));
+        stopBtn = small("急停", Color.rgb(220, 70, 70));
+        right.addView(connectBtn); right.addView(armBtn); right.addView(stopBtn);
+        root.addView(right, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.RIGHT));
+
+        connectBtn.setOnClickListener(v -> { if (link == null) choose(); else disconnect("已断开"); });
+        armBtn.setOnClickListener(v -> { if (link != null && verified && !armed) link.unlock(); });
+        stopBtn.setOnClickListener(v -> stopDriving());
+        fireBtn.setOnClickListener(v -> fire(1));
+        burstBtn.setOnClickListener(v -> fire(2));
+        homeBtn.setOnClickListener(v -> { yaw10 = 900; pitch10 = 900; if (link != null) link.aim(900, 900); send('X', 0); });
+        followBtn.setOnClickListener(v -> {
+            followOn = !followOn;
+            followBtn.setText(followOn ? "跟随开" : "跟谁");
+            send('G', followOn ? 1 : 0);
+        });
+        gearBtn.setOnClickListener(v -> {
+            gear = (gear + 1) % 3;
+            gearBtn.setText(speedName[gear]);
+        });
+        render();
+        askPermissions();
+    }
+
+    private void fire(int rounds) {
+        if (link == null || !armed) { note("先解锁再发射"); return; }
+        send('F', rounds);
+    }
+    private void note(String s) { if (hud != null) hud.setText(s); }
+    private void send(char op, int value) { if (link != null && verified) link.command(op, value); }
+    private void stopDriving() {
+        if (link != null) link.stop();
+        armed = false;
+        if (drive != null) drive.reset();
+        if (gimbal != null) gimbal.reset();
         render();
     }
-    private void nudge(boolean yaw,int delta){
-        if(yaw){yaw10=Math.max(0,Math.min(1800,yaw10+delta));send('Y',yaw10);}
-        else{pitch10=Math.max(0,Math.min(1800,pitch10+delta));send('P',pitch10);}
-        detail.setText("云台目标 Yaw "+(yaw10/10f)+"°　Pitch "+(pitch10/10f)+"°");
+
+    private TextView label(String s, int size, int colour) {
+        TextView t = new TextView(this);
+        t.setText(s); t.setTextSize(size); t.setTextColor(colour);
+        return t;
     }
-    private void send(char op,int value){if(link!=null&&verified)link.command(op,value);}
-    private void drive(LinearLayout r,int n,String label){
-        Button b=button(label);directions[n]=b;cell(r,b);
-        b.setOnTouchListener((v,e)->{
-            int action=e.getActionMasked();
-            if(action==MotionEvent.ACTION_DOWN && link!=null && armed && held==0){held=n;b.setPressed(true);link.direction(n);v.getParent().requestDisallowInterceptTouchEvent(true);}
-            if(action==MotionEvent.ACTION_MOVE && held==n && (e.getX()<0||e.getY()<0||e.getX()>v.getWidth()||e.getY()>v.getHeight()))release();
-            if(action==MotionEvent.ACTION_POINTER_DOWN){stopDriving();}
-            if((action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL)&&held==n)release();
-            return true;
+    private Button small(String s, int colour) {
+        Button b = new Button(this);
+        b.setText(s); b.setTextSize(15); b.setAllCaps(false);
+        b.setTextColor(Color.WHITE);
+        b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(colour));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(78), dp(52));
+        p.setMargins(dp(4), dp(4), dp(4), dp(4));
+        b.setLayoutParams(p);
+        return b;
+    }
+    private void paintHud() {
+        if (hud == null) return;
+        hud.setText("云台目标 Yaw " + (yaw10 / 10.0f) + "°　Pitch " + (pitch10 / 10.0f)
+                + "°　回读 Yaw " + (echoYaw / 10.0f) + "°　Pitch " + (echoPitch / 10.0f)
+                + "°　发射 " + echoShot + " 发");
+    }
+    private void render() {
+        connectBtn.setText(link == null ? "连接蓝牙" : "断开连接");
+        armBtn.setEnabled(verified && !armed);
+        stopBtn.setEnabled(link != null);
+        fireBtn.setEnabled(armed);
+        burstBtn.setEnabled(armed);
+        homeBtn.setEnabled(verified);
+        followBtn.setEnabled(verified);
+        armBtn.setText(armed ? "已解锁" : "解锁");
+    }
+
+    /* ---------------- bluetooth ---------------- */
+
+    private void askPermissions() {
+        if (Build.VERSION.SDK_INT < 23) return;
+        List<String> want = new ArrayList<>();
+        if (Build.VERSION.SDK_INT >= 31) {
+            if (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED)
+                want.add(Manifest.permission.BLUETOOTH_CONNECT);
+            if (checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) != PackageManager.PERMISSION_GRANTED)
+                want.add(Manifest.permission.BLUETOOTH_SCAN);
+        } else if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            want.add(Manifest.permission.ACCESS_FINE_LOCATION);
+        }
+        if (!want.isEmpty()) requestPermissions(want.toArray(new String[0]), REQ_BT);
+    }
+
+    private void choose() {
+        BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
+        if (adapter == null) { note("这台手机没有经典蓝牙"); return; }
+        if (!adapter.isEnabled()) { note("请先打开手机蓝牙，并在系统设置里和 JDY-31/HC-05 配对"); return; }
+        Set<BluetoothDevice> paired = adapter.getBondedDevices();
+        if (paired == null || paired.isEmpty()) { note("没有已配对的设备：先去系统蓝牙里配对 HC-05 / JDY-31（PIN 1234）"); return; }
+        final List<BluetoothDevice> list = new ArrayList<>(paired);
+        String[] names = new String[list.size()];
+        for (int i = 0; i < list.size(); i++) names[i] = list.get(i).getName() + "\n" + list.get(i).getAddress();
+        new AlertDialog.Builder(this).setTitle("选择蓝牙串口模块").setItems(names, (d, which) -> connect(list.get(which))).show();
+    }
+
+    private void connect(BluetoothDevice device) {
+        disconnect(null);
+        link = new Link(device, this);
+        link.beat();
+        render();
+        new Thread(link, "base-spp").start();
+        ui.post(tick);
+        status.setText("正在连接 " + device.getName());
+    }
+    private void disconnect(String why) {
+        ui.removeCallbacks(tick);
+        Link old = link;
+        link = null;
+        if (old != null) old.close();
+        verified = false; armed = false; lastTick = 0;
+        render();
+        if (why != null) status.setText(why);
+    }
+
+    /* ---------------- Link.Sink ---------------- */
+
+    @Override public void state(Link source, String text, boolean ok, boolean unlocked) {
+        ui.post(() -> {
+            verified = ok; armed = unlocked;
+            status.setText(text);
+            render();
         });
     }
-    private void release(){if(held>0)directions[held].setPressed(false);held=0;if(link!=null)link.direction(0);}
-    private void stopDriving(){release();armed=false;if(link!=null)link.stop();render();}
-    private void render(){connect.setText(link==null?"连接蓝牙":"断开连接");unlock.setEnabled(verified&&!armed);stop.setEnabled(link!=null);
-        for(int i=1;i<directions.length;i++)directions[i].setEnabled(verified&&armed);
-        centre.setEnabled(verified);yawLeft.setEnabled(verified);yawRight.setEnabled(verified);
-        pitchUp.setEnabled(verified);pitchDown.setEnabled(verified);
-        readYaw.setEnabled(verified);readShot.setEnabled(verified);
-        single.setEnabled(verified&&armed);burst.setEnabled(verified&&armed);}
-    @Override public void onResume(){super.onResume();active=true;ui.removeCallbacks(pulse);ui.post(pulse);}
-    @Override public void onPause(){active=false;ui.removeCallbacks(pulse);disconnect("已暂停，底盘已锁定");super.onPause();}
-    @Override public void onWindowFocusChanged(boolean focus){super.onWindowFocusChanged(focus);if(!focus&&link!=null)stopDriving();}
-    @Override public void onRequestPermissionsResult(int code,String[] names,int[] grants){super.onRequestPermissionsResult(code,names,grants);if(code==5 && grants.length>0){if(grants[0]==PackageManager.PERMISSION_GRANTED)ui.post(()->choose());else status.setText("需要附近设备权限才能列出已配对模块");}}
-    private void choose(){
-        if(link!=null||isFinishing())return;
-        if(Build.VERSION.SDK_INT>=31 && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)!=PackageManager.PERMISSION_GRANTED){requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT},5);return;}
-        try {
-            BluetoothAdapter adapter=getSystemService(BluetoothManager.class).getAdapter();
-            if(adapter==null||!adapter.isEnabled()){status.setText("请在手机设置中打开蓝牙");return;}
-            ArrayList<BluetoothDevice> devices=new ArrayList<>(adapter.getBondedDevices());
-            if(devices.isEmpty()){status.setText("请先在系统蓝牙设置中配对 JDY-31");return;}
-            String[] names=new String[devices.size()];
-            for(int i=0;i<names.length;i++){BluetoothDevice dev=devices.get(i);String addr=dev.getAddress();names[i]=(dev.getName()==null?"蓝牙设备":dev.getName())+" · "+addr.substring(Math.max(0,addr.length()-5));}
-            new AlertDialog.Builder(this).setTitle("选择已配对的 JDY-31").setItems(names,(dlg,i)->open(devices.get(i))).setNegativeButton("取消",null).show();
-        }catch(Exception e){status.setText("蓝牙设备列表不可用："+e.getMessage());}
+    @Override public void ended(Link source, String reason) {
+        ui.post(() -> {
+            link = null; verified = false; armed = false;
+            ui.removeCallbacks(tick);
+            status.setText("连接结束：" + reason);
+            render();
+        });
     }
-    private void open(BluetoothDevice dev){disconnect("准备连接");link=new Link(dev,this);Link current=link;current.beat();status.setText("正在连接所选模块…");render();new Thread(current,"base-spp").start();
-        ui.postDelayed(()->{if(link==current&&!verified)disconnect("连接或身份核验超时");},12000);}
-    private void disconnect(String reason){release();Link old=link;link=null;armed=false;verified=false;if(old!=null)old.close();status.setText(reason);render();}
-    public void state(Link src,String msg,boolean ok,boolean a){ui.post(()->{if(link!=src)return;verified=ok;armed=a;if(!a)release();status.setText(msg);render();});}
-    public void ended(Link src,String reason){ui.post(()->{if(link==src)disconnect(reason);});}
-    public void note(Link src,String msg){ui.post(()->{if(link==src)detail.setText(msg);});}
+    @Override public void note(Link source, String text) {
+        ui.post(() -> hud.setText(text));
+    }
+
+    @Override protected void onPause() {
+        super.onPause();
+        if (link != null) link.stop();
+        armed = false;
+        ui.removeCallbacks(tick);
+        render();
+    }
+    @Override protected void onResume() {
+        super.onResume();
+        if (link != null) ui.post(tick);
+    }
+
+    /** Round joystick: reports -1..1 on each axis, remembers its own finger. */
+    static final class Stick extends View {
+        private final Paint ring = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint face = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint knob = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final String caption;
+        private float nx, ny;
+        private int pointer = -1;
+
+        Stick(int colour, String caption) {
+            super(null);
+            this.caption = caption;
+            ring.setStyle(Paint.Style.STROKE);
+            ring.setStrokeWidth(6f);
+            ring.setColor(colour);
+            face.setColor(Color.argb(46, Color.red(colour), Color.green(colour), Color.blue(colour)));
+            knob.setColor(colour);
+            text.setColor(colour);
+            text.setTextSize(34f);
+            text.setFakeBoldText(true);
+        }
+        float nx() { return nx; }
+        float ny() { return ny; }
+        void reset() { nx = 0; ny = 0; pointer = -1; invalidate(); }
+
+        @Override protected void onDraw(Canvas c) {
+            float w = getWidth(), h = getHeight();
+            float cx = w / 2f, cy = h / 2f;
+            float r = Math.min(w, h) / 2f - 8f;
+            c.drawCircle(cx, cy, r, face);
+            c.drawCircle(cx, cy, r, ring);
+            c.drawLine(cx - r * 0.5f, cy, cx + r * 0.5f, cy, ring);
+            c.drawLine(cx, cy - r * 0.5f, cx, cy + r * 0.5f, ring);
+            c.drawCircle(cx + nx * r * 0.6f, cy + ny * r * 0.6f, r * 0.30f, knob);
+            c.drawText(caption, cx - text.measureText(caption) / 2f, cy + r + 26f, text);
+        }
+        @Override public boolean onTouchEvent(MotionEvent e) {
+            float cx = getWidth() / 2f, cy = getHeight() / 2f;
+            float r = Math.min(getWidth(), getHeight()) / 2f - 8f;
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                case MotionEvent.ACTION_POINTER_DOWN: {
+                    int idx = e.getActionIndex();
+                    if (pointer != -1) break;
+                    float dx = e.getX(idx) - cx, dy = e.getY(idx) - cy;
+                    if (Math.hypot(dx, dy) > r) break;
+                    pointer = e.getPointerId(idx);
+                    track(dx, dy, r);
+                    break;
+                }
+                case MotionEvent.ACTION_MOVE: {
+                    int idx = e.findPointerIndex(pointer);
+                    if (idx < 0) break;
+                    track(e.getX(idx) - cx, e.getY(idx) - cy, r);
+                    break;
+                }
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                case MotionEvent.ACTION_POINTER_UP: {
+                    int idx = e.getActionIndex();
+                    if (e.getPointerId(idx) != pointer) break;
+                    reset();
+                    break;
+                }
+            }
+            return true;
+        }
+        private void track(float dx, float dy, float r) {
+            float len = (float) Math.hypot(dx, dy);
+            float k = len > r ? r / len : 1f;
+            nx = dx * k / r;
+            ny = dy * k / r;
+            invalidate();
+        }
+    }
 }

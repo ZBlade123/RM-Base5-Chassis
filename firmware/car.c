@@ -12,6 +12,7 @@
  */
 
 static const char hex[] = "0123456789ABCDEF";
+static uint8_t g_follow;   /* 0 = chassis frame, 1 = drive relative to the gimbal */
 
 static int digit(char c) {
     if (c >= '0' && c <= '9') return c - '0';
@@ -31,6 +32,55 @@ static uint8_t checksum(const char *p) {
     return c;
 }
 
+/* cos(k degrees) in Q14 -- keeps the follow-mode rotation integer-only, so this
+   bare-metal build needs no floating point library at all. */
+static const int16_t cos_tab[91] = {
+ 16384, 16382, 16374, 16362, 16344, 16322, 16294, 16262,
+ 16225, 16182, 16135, 16083, 16026, 15964, 15897, 15826,
+ 15749, 15668, 15582, 15491, 15396, 15296, 15191, 15082,
+ 14968, 14849, 14726, 14598, 14466, 14330, 14189, 14044,
+ 13894, 13741, 13583, 13421, 13255, 13085, 12911, 12733,
+ 12551, 12365, 12176, 11982, 11786, 11585, 11381, 11174,
+ 10963, 10749, 10531, 10311, 10087,  9860,  9630,  9397,
+  9162,  8923,  8682,  8438,  8192,  7943,  7692,  7438,
+  7182,  6924,  6664,  6402,  6138,  5872,  5604,  5334,
+  5063,  4790,  4516,  4240,  3964,  3686,  3406,  3126,
+  2845,  2563,  2280,  1997,  1713,  1428,  1143,   857,
+   572,   286,     0
+};
+
+static void sin_cos_deg(int deg, int32_t *sin_out, int32_t *cos_out)
+{
+    int d = deg % 360;
+    int q;
+    int32_t c, s;
+    if (d < 0) { d += 360; }
+    q = d / 90;
+    d = d % 90;
+    c = cos_tab[d];
+    s = cos_tab[90 - d];
+    switch (q) {
+        case 1: *cos_out = -s; *sin_out = c; break;
+        case 2: *cos_out = -c; *sin_out = -s; break;
+        case 3: *cos_out = s;  *sin_out = -c; break;
+        default: *cos_out = c; *sin_out = s; break;
+    }
+}
+
+/* Follow mode: the stick means "away from the operator" relative to the gimbal
+   heading instead of the chassis. CAR_FOLLOW_SIGN covers the gimbal direction. */
+static void follow_rotate(int16_t *vx, int16_t *vy)
+{
+    int32_t s, c, x, y;
+    int deg;
+    if (!g_follow) return;
+    deg = (((int)car_yaw10() - GIMBAL_CENTRE10) / 10) * CAR_FOLLOW_SIGN;
+    sin_cos_deg(deg, &s, &c);
+    x = *vx;
+    y = *vy;
+    *vx = (int16_t)((x * c - y * s) / 16384);
+    *vy = (int16_t)((x * s + y * c) / 16384);
+}
 static uint16_t value_of(const char *f) {
     return (uint16_t)(((digit(f[12]) * 16 + digit(f[13])) * 16) + digit(f[14]));
 }
@@ -99,6 +149,9 @@ int car_route(Base *base, const char frame[BASE_FRAME], uint32_t now, char reply
     value = value_of(frame);
     have_frame = 1;
     last_frame_ms = now;
+    /* Any authenticated frame counts as a heartbeat: the analog drive streams
+       nothing but V/Z, so the chassis watchdog must be fed from here as well. */
+    base->last_ms = now;
 
     switch (type) {
     case 'Y':
@@ -123,6 +176,37 @@ int car_route(Base *base, const char frame[BASE_FRAME], uint32_t now, char reply
         reply_with(frame, 'f', rounds, reply);
         return 1;
     }
+    case 'V': {
+        if (!base->armed) {              /* analog drive obeys the same lock as M */
+            reply_with(frame, 'l', 0, reply);
+            return 1;
+        }
+        /* Analog drive: 6 bits per axis, offset 31, 22*33+... = full deflection. */
+        int vy_code = (int)(value & 0x3F);
+        int vx_code = (int)((value >> 6) & 0x3F);
+        int16_t vx = (int16_t)(((vx_code - 31) * BASE_AXIS_MAX) / 31);
+        int16_t vy = (int16_t)(((vy_code - 31) * BASE_AXIS_MAX) / 31);
+        follow_rotate(&vx, &vy);
+        base_vector(base, vx, vy, base->wz);
+        reply_with(frame, 'v', value, reply);
+        return 1;
+    }
+    case 'Z': {
+        if (!base->armed) {
+            reply_with(frame, 'l', 0, reply);
+            return 1;
+        }
+        int wz = (int)value - BASE_AXIS_MAX;
+        base_vector(base, base->vx, base->vy, (int16_t)(wz < -BASE_AXIS_MAX ? -BASE_AXIS_MAX
+                                                         : (wz > BASE_AXIS_MAX ? BASE_AXIS_MAX : wz)));
+        reply_with(frame, 'z', (uint16_t)(base->wz + BASE_AXIS_MAX), reply);
+        return 1;
+    }
+    case 'G': {
+        g_follow = (uint8_t)(value ? 1u : 0u);
+        reply_with(frame, 'g', g_follow, reply);
+        return 1;
+    }
     case 'I': {
         uint8_t id = (uint8_t)((value > 254u) ? 254u : value);
         gimbal_set_id(id);
@@ -136,6 +220,25 @@ int car_route(Base *base, const char frame[BASE_FRAME], uint32_t now, char reply
         case 3: reply_with(frame, 'l',
                     (uint16_t)((shooter_busy() ? 0x100 : 0) | (shooter_count() & 0xFF)),
                     reply); return 1;
+        case 4: {
+            int vx_code = (int)((base->vx * 31) / BASE_AXIS_MAX) + 31;
+            int vy_code = (int)((base->vy * 31) / BASE_AXIS_MAX) + 31;
+            if (vx_code < 0) { vx_code = 0; }
+            if (vx_code > 63) { vx_code = 63; }
+            if (vy_code < 0) { vy_code = 0; }
+            if (vy_code > 63) { vy_code = 63; }
+            reply_with(frame, 'm', (uint16_t)((vx_code << 6) | vy_code), reply);
+            return 1;
+        }
+        case 5:
+            reply_with(frame, 'n', (uint16_t)(base->wz + BASE_AXIS_MAX), reply);
+            return 1;
+        case 6:
+            reply_with(frame, 'o', (uint16_t)((base->armed ? 0x100 : 0) | (base->session ? 1 : 0)), reply);
+            return 1;
+        case 7:
+            reply_with(frame, 'g', g_follow, reply);
+            return 1;
         default:
             reply_with(frame, 'K',
                 (uint16_t)((base->armed ? 0x10 : 0) | (base->direction & 0x0F)), reply);

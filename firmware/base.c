@@ -16,7 +16,7 @@ static uint8_t checksum(const char *p) {
     }
     return c;
 }
-void base_drop(Base *b) { b->session = 0; b->armed = 0; b->direction = 0; }
+void base_drop(Base *b) { b->session = 0; b->armed = 0; b->direction = 0; b->vx = 0; b->vy = 0; b->wz = 0; }
 void base_tick(Base *b, uint32_t now) {
     if (b->armed && (uint32_t)(now - b->last_ms) >= BASE_TIMEOUT_MS) base_drop(b);
 }
@@ -69,4 +69,34 @@ void base_wheels(uint8_t dir, int16_t wheel[4]) {
     unsigned i;
     if (dir > 6) dir = 0;
     for (i=0; i<4; ++i) wheel[i] = (int16_t)(BASE_SPEED * signs[dir][i]);
+}
+
+static int16_t clamp_axis(int32_t v) {
+    if (v > BASE_AXIS_MAX) return (int16_t)BASE_AXIS_MAX;
+    if (v < -BASE_AXIS_MAX) return (int16_t)-BASE_AXIS_MAX;
+    return (int16_t)v;
+}
+void base_vector(Base *b, int16_t vx, int16_t vy, int16_t wz) {
+    b->vx = clamp_axis(vx); b->vy = clamp_axis(vy); b->wz = clamp_axis(wz);
+    if (b->vx || b->vy || b->wz) b->direction = 0;   /* analog mode wins */
+}
+void base_mix(const Base *b, int16_t wheel[4]) {
+    /* X-roller layout, wheel order FL, RL, RR, FR. */
+    int32_t w[4], peak = 0;
+    unsigned i;
+    if (b->direction || (!b->vx && !b->vy && !b->wz)) { base_wheels(b->direction, wheel); return; }
+    w[0] = (int32_t)b->vx - b->vy - b->wz;
+    w[1] = (int32_t)b->vx + b->vy - b->wz;
+    w[2] = (int32_t)b->vx - b->vy + b->wz;
+    w[3] = (int32_t)b->vx + b->vy + b->wz;
+    for (i = 0; i < 4; ++i) {
+        int32_t a = w[i] < 0 ? -w[i] : w[i];
+        if (a > peak) peak = a;
+    }
+    /* Normalise: the fastest wheel reaches full duty, so diagonals keep their
+       direction instead of being clipped into a curve. */
+    for (i = 0; i < 4; ++i) {
+        if (peak > BASE_AXIS_MAX) wheel[i] = (int16_t)(w[i] * BASE_DUTY_MAX / peak);
+        else wheel[i] = (int16_t)(w[i] * BASE_DUTY_MAX / BASE_AXIS_MAX);
+    }
 }
