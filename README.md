@@ -6,7 +6,7 @@
 
 - 底盘固件 `Base5-*.hex`：只做底盘（四路麦轮 + 会话 + 看门狗），Code ≈ 1.4 KB
 - 车载固件 `Base5-Car-*.hex`：底盘之上叠加云台与发射（编译期 `CAR_EXT=1`），Code ≈ 3.0 KB
-- 手机 App `release/RM-Base-V5.apk`：横屏游戏手柄式遥控，左摇杆开车、右摇杆云台、右下发射
+- 手机 App `release/RM-Base-V5.apk`：横屏，左侧六个方向键（按住走、松手停）+ 右侧云台微调/回中/跟随 + 单发/三连
 - 电脑端 `tools/base_frame.ps1`：一条命令发帧，台架调试不用掏手机
 
 > 同一套帧协议既能被手机 App 用，也能被 PowerShell / 串口助手 / 你自己的上位机用；

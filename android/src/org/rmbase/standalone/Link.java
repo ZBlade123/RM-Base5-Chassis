@@ -37,7 +37,7 @@ final class Link implements Runnable {
     private int pendingValue;
     private int direction, sequence, sent;
     private int streamX, streamY, streamW, aimYaw = 900, aimPitch = 900;
-    private int sentX, sentY, sentW, sentYaw = -1, sentPitch = -1;
+    private int sentX, sentY, sentW, sentYaw = -1, sentPitch = -1, sentDirection = 0;
     private boolean follow;
     private long lastSentMs;
     private volatile ReplyInput incoming;
@@ -52,7 +52,7 @@ final class Link implements Runnable {
     synchronized void beat() { lastUiBeat = SystemClock.elapsedRealtime(); }
     synchronized void unlock() { if (ready && !armed && !stopRequested) armRequested = true; }
     synchronized void direction(int n) { direction = armed && !stopRequested ? n : 0; }
-    synchronized void stop() { armRequested=false; stopRequested=true; armed=false; direction=0; streamX=0; streamY=0; streamW=0; }
+    synchronized void stop() { armRequested=false; stopRequested=true; armed=false; direction=0; sentDirection=0; streamX=0; streamY=0; streamW=0; }
     synchronized void follow(boolean on) { follow = on; }
 
     /** Analog drive demand, chassis frame, -1000..1000 (vx forward, vy left). */
@@ -160,6 +160,7 @@ final class Link implements Runnable {
                     else if(stopRequested) { op='S'; stopRequested=false; }
                     else if(armRequested) { op='A'; armRequested=false; expectArmed=true; }
                     else if(pendingOp!=0) { op=pendingOp; value=pendingValue; pendingOp=0; ext=true; }
+                    else if(armed && direction!=sentDirection) { op='M'; dir=direction; expectArmed=true; }
                     else if(now>=nextStream) {
                         if(armed) {
                             if(streamX!=sentX || streamY!=sentY) { op='V'; value=Wire.stick(streamX,streamY); sentX=streamX; sentY=streamY; }
@@ -192,6 +193,7 @@ final class Link implements Runnable {
                 }
                 if(ext) { sink.note(this, describe(op,value,incoming.lastValue())); continue; }
                 sequence++;
+                if(op=='M') sentDirection=dir;
                 synchronized(this) {
                     ready=true; armed=expectArmed && !stopRequested;
                     if(!armed) direction=0;
