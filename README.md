@@ -2,18 +2,21 @@
 
 STM32F103C8T6 四轮麦克纳姆底盘与 Android 蓝牙遥控工程，包含双轴舵机云台和水弹机构的有限次触发。固件使用寄存器与裸机状态机；App 使用 Android 原生控件，无 Gradle、AndroidX 或网络依赖。
 
-**当前入口：** [下载 8.1](release/8.1/) · [快速开始](docs/getting-started.md) · [接线](docs/hardware.md) · [开发与测试](docs/development.md) · [完整文档](docs/README.md)
+**当前入口：** [手机版 8.1](release/8.1/) · [电脑版 8.1](desktop/README.md) · [快速开始](docs/getting-started.md) · [接线](docs/hardware.md) · [开发与测试](docs/development.md) · [完整文档](docs/README.md)
 
 ## 先下载什么
 
 | 文件 | 用途 |
 | --- | --- |
 | [RM控制手机版.apk](release/8.1/RM控制手机版.apk) | Android 6.0 及以上，横屏摇杆、滑动云台、模式切换、按钮触发、0–100% 输出上限 |
+| [RM控制电脑版.exe](desktop/release/8.1/RM控制电脑版.exe) | Windows 10/11 + .NET Framework 4.8，WASD/QE、鼠标云台、左键触发、滚轮调速 |
 | [Base5-Car-PCB1103.hex](release/8.1/Base5-Car-PCB1103.hex) | **PCB1103 + 总线舵机**，默认选这一份 |
 | [Base5-Car-PCB1103-PWM.hex](release/8.1/Base5-Car-PCB1103-PWM.hex) | **PCB1103 + 普通三线 PWM 舵机**，与上一份二选一 |
 | [manifest.json](release/8.1/manifest.json) | 版本、文件大小及 SHA-256，用于核对下载文件 |
 
 8.1 APK 与车载版 8.0 固件兼容；已烧好 8.0 车载固件，只需覆盖安装 APK。不要把当前 App 与纯底盘、自检或回显固件混用。当前 App 包名为 `org.rmbase.standalone`，版本 8.1 / 构建号 12，桌面名称 **RM控制手机版**。
+
+电脑版与手机版共用同一套主控固件。Windows 端先配对小车、选蓝牙出站 COM，再进入键鼠操控；也可勾选“本地演示”练习，不连接硬件。操作和隐私说明见 [电脑版指南](desktop/README.md)。同一模块不要同时连接手机和电脑。
 
 ## 第一次使用
 
@@ -28,6 +31,7 @@ STM32F103C8T6 四轮麦克纳姆底盘与 Android 蓝牙遥控工程，包含双
 
 ```text
 android/             当前 Android App 源码及打包脚本
+desktop/             Windows 电脑版源码、测试、构建与版本化 EXE
 firmware/            当前底盘、云台、机构、板级驱动和 Keil 工程生成器
 tests/               C/Java 互通、时序、寄存器、摇杆与 ARM 镜像仿真
   stubs/             主机测试用 Android 接口替身，不进入 APK
@@ -79,6 +83,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests/check.ps1
 
 # 测试、构建固件、签名 APK、生成 release/8.1
 powershell -NoProfile -ExecutionPolicy Bypass -File tools/build-final.ps1
+
+# 电脑版独立测试、构建与打包，不改手机版或刷写硬件
+powershell -NoProfile -ExecutionPolicy Bypass -File desktop/build.ps1
 ```
 
 用 Keil 时先选择正确目标，再 Build；构建输出放在 `keil-out/`，本目录不随仓库提供。当前板默认打开 [RM-Base-V5-PCB1103.uvprojx](RM-Base-V5-PCB1103.uvprojx)；PWM 舵机使用 [PWM 工程](RM-Base-V5-PCB1103-PWM.uvprojx)。其他板型见硬件文档。

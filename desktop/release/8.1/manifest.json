@@ -1,0 +1,18 @@
+{
+    "version":  "8.1",
+    "platform":  "Windows .NET Framework 4.8",
+    "label":  "RM Desktop Control",
+    "compatibleFirmware":  "Base5-Car-PCB1103 (bus or PWM), Q8 capability 0x132/0x131",
+    "files":  [
+                  {
+                      "sha256":  "2623FDE8D4C03D8C7A294D147F73F23F53511EF7AF5DCA559F12B60A2A58F59A",
+                      "name":  "RM控制电脑版.exe",
+                      "bytes":  35328
+                  },
+                  {
+                      "sha256":  "40F6CE7B065BFF9B2A95EDB06B9FCD41C2317900BFAEE97FAEF897AD276F524B",
+                      "name":  "README.md",
+                      "bytes":  4912
+                  }
+              ]
+}

@@ -39,6 +39,7 @@ def check():
     errors, links, manifests, hexes, projects = [], 0, 0, 0, 0
     forbidden = {".jks", ".keystore", ".p12", ".pfx", ".pass", ".pem", ".key", ".axf", ".o", ".log"}
     secret = re.compile(r"gh[pousr]_[A-Za-z0-9_]{30,}|github_pat_[A-Za-z0-9_]{40,}|-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----")
+    personal_path = re.compile(r"[A-Za-z]:[/\\]+Users[/\\]+(?!Public\b|Default\b)[^/\\\s\"<>]+", re.IGNORECASE)
     for path in files:
         rel = path.relative_to(ROOT)
         try:
@@ -46,10 +47,15 @@ def check():
                 raise ValueError("local secret/cache/intermediate must not be committed")
             if path.name.startswith(".env") and path.name != ".env.example":
                 raise ValueError("local environment file must not be committed")
-            if path.suffix.lower() not in {".apk", ".hex"}:
+            if path.suffix.lower() not in {".apk", ".hex", ".exe"}:
                 text = path.read_text("utf-8-sig")
                 if secret.search(text):
                     raise ValueError("possible credential/private key")
+                if personal_path.search(text):
+                    raise ValueError("personal Windows user path must not be committed")
+            if path.suffix.lower() == ".exe":
+                if not str(rel).replace("\\", "/").startswith("desktop/release/") or path.read_bytes()[:2] != b"MZ":
+                    raise ValueError("unexpected/non-PE executable in public source")
             if path.suffix == ".md" and not str(rel).replace("\\", "/").startswith(("docs/archive/", "archive/releases/", "archive/chassis-5.2/")):
                 text = re.sub(r"```[\s\S]*?```", "", text)
                 for target in re.findall(r"\[[^\]]*\]\(([^\s)]+)\)", text):

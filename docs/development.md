@@ -87,3 +87,14 @@ python tools/check-repository.py
 ## 诊断工具
 
 `bluetooth-check/build.ps1` 独立构建诊断 APK 与 HEX；诊断不是驾驶固件。 `tools/base_frame.ps1 -Dry` 仅输出串口帧。代码没有后台自动刷写步骤，普通构建不会连接小车。
+
+## Windows 电脑版
+
+源码与 WinForms 项目在 [desktop/](../desktop/README.md)。需要 .NET Framework 4.8；构建脚本调用 Windows Framework C# 编译器，不安装 NuGet，不访问网络。Visual Studio 打开 `desktop/RmControl.csproj` 另需对应的 .NET 4.8 developer targeting pack。
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File desktop/tests/check.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File desktop/build.ps1
+```
+
+测试使用 GCC 编译同一套真实 C 状态机，硬件输出为空实现，不连接实车。构建输出在 `desktop/release/8.1/`，包含 EXE、说明和 SHA-256 清单；`desktop/bin/`、`obj/`、PDB 和用户 IDE 配置不提交。正式 EXE 无商业代码签名，不把哈希当成发行人证书。

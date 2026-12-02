@@ -2,6 +2,8 @@
 
 当前推荐 [8.1](8.1/)。
 
+Windows 用户使用 [电脑版 8.1](../desktop/release/8.1/)，操作步骤见 [电脑版指南](../desktop/README.md)。手机版和电脑版兼容相同的车载固件，不可同时占用小车的蓝牙连接。
+
 - [RM控制手机版.apk](8.1/RM控制手机版.apk)：横屏摇杆与滑动云台。
 - [总线舵机 HEX](8.1/Base5-Car-PCB1103.hex) 或 [PWM 舵机 HEX](8.1/Base5-Car-PCB1103-PWM.hex)：按舵机接法二选一，均对应 PCB1103。
 - [manifest.json](8.1/manifest.json)：大小、版本、SHA-256。

@@ -3,12 +3,15 @@
 *.c text eol=lf
 *.h text eol=lf
 *.py text eol=lf
+*.cs text eol=lf
 *.md text eol=lf
 *.ps1 text eol=crlf
 *.uvprojx text eol=crlf
 *.uvoptx text eol=crlf
 *.apk binary
 *.axf binary
+*.exe binary
 *.hex -text -whitespace
 /release/** -text -whitespace
 /archive/releases/** -text -whitespace
+/desktop/release/** -text -whitespace
