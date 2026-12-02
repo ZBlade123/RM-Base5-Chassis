@@ -1,4 +1,4 @@
-$ErrorActionPreference='Stop'
+﻿$ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot
 $xml=New-Object Xml.XmlDocument
 $xml.Load((Join-Path $PSScriptRoot 'keil.template.xml'))
@@ -43,9 +43,63 @@ if(Test-Path -LiteralPath $legacy){
 }else{Save-ProjectXml $xml 'RM-Base-V5.uvprojx'}
 Set-DapOptions 'RM-Base-V5' @('RR-PB10','RR-PA15')
 
+$legacyDoc=New-Object Xml.XmlDocument;$legacyDoc.Load($legacy)
+foreach($target in $legacyDoc.Project.Targets.Target){
+    $mode=if($target.TargetName -eq 'RR-PB10'){1}else{2}
+    $target.TargetOption.TargetArmAds.Cads.VariousControls.Define="CAR_EXT=1,GIMBAL_MODE=$mode"
+    $groups=$target.SelectSingleNode('Groups')
+    foreach($unit in 'car','gimbal','shooter','carhw'){
+        if(!$target.SelectSingleNode(".//File[FileName='$unit.c']")){
+            $g=$legacyDoc.CreateElement('Group');$g.InnerXml="<GroupName>Vehicle $unit</GroupName><Files><File><FileName>$unit.c</FileName><FileType>1</FileType><FilePath>.\firmware\$unit.c</FilePath></File></Files>"
+            [void]$groups.AppendChild($g)
+        }
+    }
+    $target.TargetOption.TargetCommonOption.OutputName="Base5-Car-$($target.TargetName)"
+}
+Save-ProjectXml $legacyDoc 'RM-Base-V5.uvprojx'
+
 $native=New-Object Xml.XmlDocument;$native.Load((Join-Path $PSScriptRoot 'keil.template.xml'))
 $t=$native.Project.Targets.Target; $t.TargetName='PCB1103';$common=$t.TargetOption.TargetCommonOption
-$common.OutputDirectory='.\keil-out\PCB1103\';$common.ListingPath=$common.OutputDirectory;$common.OutputName='Base5-PCB1103'
+$common.OutputDirectory='.\keil-out\PCB1103\';$common.ListingPath=$common.OutputDirectory;$common.OutputName='Base5-Car-PCB1103'
+$t.TargetOption.TargetArmAds.Cads.VariousControls.Define='CAR_EXT=1,GIMBAL_MODE=2'
 $f=$t.SelectSingleNode(".//File[FileName='board-pb10.c']");$f.FileName='board-pcb1103.c';$f.FilePath='.\firmware\board-pcb1103.c'
 Save-ProjectXml $native 'RM-Base-V5-PCB1103.uvprojx'
 Set-DapOptions 'RM-Base-V5-PCB1103' @('PCB1103')
+
+$t.TargetName='PCB1103-PWM'
+$common.OutputName='Base5-Car-PCB1103-PWM'
+$t.TargetOption.TargetArmAds.Cads.VariousControls.Define='CAR_EXT=1,GIMBAL_MODE=1'
+Save-ProjectXml $native 'RM-Base-V5-PCB1103-PWM.uvprojx'
+Set-DapOptions 'RM-Base-V5-PCB1103-PWM' @('PCB1103-PWM')
+
+# Diagnostic images ship as their own one-target projects: a single target keeps
+# Keil from merging every file group, and Download then flashes exactly that image.
+function New-DiagProject($targetName,$output,$files){
+    $doc=New-Object Xml.XmlDocument
+    $doc.Load((Join-Path $root 'firmware\keil.template.xml'))
+    $t=$doc.SelectSingleNode('/Project/Targets/Target')
+    $t.TargetName=$targetName
+    $opt=$t.TargetOption.TargetCommonOption
+    $opt.OutputDirectory=".\keil-out\$targetName\"
+    $opt.ListingPath=$opt.OutputDirectory
+    $opt.OutputName=$output
+    $groups=$t.SelectSingleNode('Groups')
+    while($groups.HasChildNodes){[void]$groups.RemoveChild($groups.FirstChild)}
+    $g=$doc.CreateElement('Group')
+    $gn=$doc.CreateElement('GroupName'); $gn.InnerText="$targetName image"; [void]$g.AppendChild($gn)
+    $fs=$doc.CreateElement('Files')
+    foreach($f in $files){
+        $node=$doc.CreateElement('File')
+        $a=$doc.CreateElement('FileName'); $a.InnerText=$f[0]; [void]$node.AppendChild($a)
+        $b=$doc.CreateElement('FileType'); $b.InnerText=$f[2]; [void]$node.AppendChild($b)
+        $d=$doc.CreateElement('FilePath'); $d.InnerText=$f[1]; [void]$node.AppendChild($d)
+        [void]$fs.AppendChild($node)
+    }
+    [void]$g.AppendChild($fs)
+    [void]$groups.AppendChild($g)
+    Save-ProjectXml $doc "RM-Base-$targetName.uvprojx"
+}
+New-DiagProject 'Echo' 'Base5-Echo' @(@('startup.s','.\firmware\startup.s','2'),@('board-echo.c','.\firmware\board-echo.c','1'))
+Set-DapOptions 'RM-Base-Echo' @('Echo')
+New-DiagProject 'LinkCheck' 'PCB1103-LinkCheck' @(@('startup.s','.\firmware\startup.s','2'),@('diag.c','.\bluetooth-check\firmware\diag.c','1'),@('main.c','.\bluetooth-check\firmware\main.c','1'))
+Set-DapOptions 'RM-Base-LinkCheck' @('LinkCheck')

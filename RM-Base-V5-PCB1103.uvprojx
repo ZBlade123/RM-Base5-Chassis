@@ -17,7 +17,7 @@
           <Cpu>IROM(0x08000000,0x10000) IRAM(0x20000000,0x5000) CPUTYPE("Cortex-M3") CLOCK(8000000) ELITTLE</Cpu>
           <FlashDriverDll>UL2CM3(-S0 -C0 -P0 -FD20000000 -FC1000 -FN1 -FF0STM32F10x_128 -FS08000000 -FL010000 -FP0($$Device:STM32F103C8$Flash\STM32F10x_128.FLM))</FlashDriverDll>
           <OutputDirectory>.\keil-out\PCB1103\</OutputDirectory>
-          <OutputName>Base5-PCB1103</OutputName>
+          <OutputName>Base5-Car-PCB1103</OutputName>
           <CreateExecutable>1</CreateExecutable>
           <CreateHexFile>1</CreateHexFile>
           <DebugInformation>1</DebugInformation>
@@ -69,7 +69,7 @@
             <uC99>1</uC99>
             <VariousControls>
               <MiscControls></MiscControls>
-              <Define>CAR_EXT=1</Define>
+              <Define>CAR_EXT=1,GIMBAL_MODE=2</Define>
               <Undefine></Undefine>
               <IncludePath></IncludePath>
             </VariousControls>

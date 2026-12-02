@@ -1,6 +1,9 @@
-param([string]$Jdk='C:\AndroidBuild\jdk-17.0.20.1+1',[string]$Sdk='C:\AndroidBuild\sdk',[string]$BuildTools='34.0.0')
+param([string]$Jdk,[string]$Sdk,[string]$BuildTools='34.0.0')
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot
+. (Join-Path $root 'tools/BuildPaths.ps1')
+$Jdk=Resolve-BuildJdk $Jdk
+$Sdk=Resolve-BuildSdk $Sdk
 $release=[IO.Directory]::CreateDirectory((Join-Path $root 'release')).FullName
 $work=[IO.Directory]::CreateDirectory((Join-Path ([IO.Path]::GetTempPath()) ('base5-android-'+[guid]::NewGuid().ToString('N')))).FullName
 $classes=[IO.Directory]::CreateDirectory((Join-Path $work 'classes')).FullName
@@ -32,3 +35,6 @@ RunTool $java @('-jar',$signer,'sign','--ks',$ks,'--ks-key-alias','base5','--ks-
 RunTool $java @('-jar',$signer,'verify','--verbose',$signed)
 RunTool (Join-Path $bt 'zipalign.exe') @('-c','4',$signed)
 Copy-Item -LiteralPath $signed -Destination (Join-Path $release 'RM-Base-V5.apk')
+$app=[xml](Get-Content -LiteralPath (Join-Path $PSScriptRoot 'AndroidManifest.xml') -Encoding UTF8 -Raw)
+$label=[string]$app.manifest.application.label
+Copy-Item -LiteralPath $signed -Destination (Join-Path $release ($label+'.apk'))

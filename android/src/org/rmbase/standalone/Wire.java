@@ -54,8 +54,9 @@ final class Wire {
     }
     /** Analog drive packing: 6 bits per axis, 31 = centred. */
     static int stick(int vx,int vy){
-        int xc=31+Math.round(vx*31f/1000f);
-        int yc=31+Math.round(vy*31f/1000f);
+        // Quantise toward zero so the wire cannot round above a PWM speed ceiling.
+        int xc=31+vx*31/1000;
+        int yc=31+vy*31/1000;
         if(xc<0)xc=0; if(xc>63)xc=63;
         if(yc<0)yc=0; if(yc>63)yc=63;
         return (xc<<6)|yc;

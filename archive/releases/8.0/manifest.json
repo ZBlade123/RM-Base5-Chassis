@@ -1,0 +1,28 @@
+{
+    "version":  "8.0",
+    "versionCode":  11,
+    "package":  "org.rmbase.standalone",
+    "board":  "PCB1103",
+    "files":  [
+                  {
+                      "sha256":  "051BFE33719AD9E9374C69B6679F91317FC067C620916B00E69EAA55788FFFC0",
+                      "name":  "RM-Base-V5.apk",
+                      "bytes":  24973
+                  },
+                  {
+                      "sha256":  "BFED5E31C5618FB1C069DCEF2D65EA43EDE87CB09A76926C28EBD14F1FC6139E",
+                      "name":  "Base5-Car-PCB1103.hex",
+                      "bytes":  13813
+                  },
+                  {
+                      "sha256":  "47F0F251166A6B12455352E7B0C33E5825B6AA10C2C6E2B71D208FF08E84C3EA",
+                      "name":  "Base5-Car-PCB1103-PWM.hex",
+                      "bytes":  13588
+                  },
+                  {
+                      "sha256":  "E0BAFBC8399903A5FD67C6CE7B04F549341A8CC857F683EF6DB13B7796CD1F69",
+                      "name":  "README.md",
+                      "bytes":  3763
+                  }
+              ]
+}

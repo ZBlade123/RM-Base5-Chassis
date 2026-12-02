@@ -113,9 +113,9 @@ int main(void) {
     build(req, 'Y', SESSION, 4095);
     assert(car_route(&b, req, 400, rep) == 1 && gimbal_target_yaw10() == 1800);
     build(req, 'P', SESSION, 0);
-    assert(car_route(&b, req, 410, rep) == 1 && gimbal_target_pitch10() == 0);
+    assert(car_route(&b, req, 410, rep) == 1 && gimbal_target_pitch10() == 200);
     for (i = 0; i < 40; ++i) gimbal_tick(500u + 20u * i);
-    assert(gimbal_pitch10() == 0);
+    assert(gimbal_pitch10() == 200);
 
     /* 7. centre both axes */
     build(req, 'X', SESSION, 0);
@@ -290,6 +290,8 @@ int main(void) {
     }
     /* 20. follow mode: the same stick push is interpreted against the gimbal */
     {
+        /* Independent scenario: earlier timeout tests deliberately froze the axes. */
+        car_init();
         Base c;
         char r2[BASE_FRAME];
         int16_t w[4];

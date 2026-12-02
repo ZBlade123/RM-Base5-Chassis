@@ -27,3 +27,23 @@ _tunnel.err
 .idea/
 Thumbs.db
 desktop.ini
+
+# Signing identities, captured device data and private local configuration
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pass
+*.pem
+*.key
+.env
+.env.*
+!.env.example
+*.log
+
+# Unversioned copies made by the build scripts; use release/<version>/ instead
+/release/*.apk
+/release/Base5-Car-*.hex
+/archive/chassis-5.2/release/*.axf
+/RM-Base-Echo
+/RM-Base-LinkCheck

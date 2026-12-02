@@ -98,22 +98,18 @@ static void reply_with(const char *request, char type, uint16_t value, char *rep
     rep[16] = hex[crc & 0x0F];
 }
 
-static uint32_t last_frame_ms;
-static uint8_t have_frame;
-
 void car_init(void) {
     carhw_init();
     gimbal_init();
     shooter_init();
     gimbal_hw_set(GIMBAL_HW_YAW, gimbal_yaw10(), GIMBAL_TRAVEL_MS);
     gimbal_hw_set(GIMBAL_HW_PITCH, gimbal_pitch10(), GIMBAL_TRAVEL_MS);
-    last_frame_ms = 0;
-    have_frame = 0;
+    g_follow = 0;
 }
 
 void car_lock(void) {
     shooter_stop();
-    have_frame = 0;
+    gimbal_hold();
 }
 
 int16_t car_yaw10(void) { return gimbal_yaw10(); }
@@ -121,13 +117,14 @@ int16_t car_pitch10(void) { return gimbal_pitch10(); }
 uint8_t car_shooter_busy(void) { return shooter_busy(); }
 
 void car_tick(Base *base, uint32_t now) {
+    if (!base->session || (uint32_t)(now - base->last_ms) >= CAR_LINK_MS) gimbal_hold();
     gimbal_tick(now);
-    shooter_tick(now);
-    /* The chassis dropped the session (timeout, stop, serial error): no firing. */
-    if (!base->session) shooter_stop();
+    /* Check the lock before advancing the output state machine. */
+    if (!base->session || !base->armed) shooter_stop();
     /* No fresh request for a whole chassis timeout: stop burning the gearbox. */
-    else if (shooter_busy() && (!have_frame || (uint32_t)(now - last_frame_ms) >= CAR_LINK_MS))
+    else if (shooter_busy() && (uint32_t)(now - base->last_ms) >= CAR_LINK_MS)
         shooter_stop();
+    else shooter_tick(now);
 }
 
 int car_route(Base *base, const char frame[BASE_FRAME], uint32_t now, char reply[BASE_FRAME]) {
@@ -147,8 +144,11 @@ int car_route(Base *base, const char frame[BASE_FRAME], uint32_t now, char reply
     if (!session || session != base->session) return 0;
 
     value = value_of(frame);
-    have_frame = 1;
-    last_frame_ms = now;
+    /* Invalid requests must not extend the motion watchdog. */
+    if (type != 'Y' && type != 'P' && type != 'X' && type != 'F' &&
+        type != 'V' && type != 'Z' && type != 'G' && type != 'I' && type != 'Q') return 0;
+    if ((type == 'F' && value > 2u) || (type == 'Q' && value > 8u) ||
+        (type == 'X' && value != 0u) || (type == 'G' && value > 1u)) return 0;
     /* Any authenticated frame counts as a heartbeat: the analog drive streams
        nothing but V/Z, so the chassis watchdog must be fed from here as well. */
     base->last_ms = now;
@@ -171,7 +171,7 @@ int car_route(Base *base, const char frame[BASE_FRAME], uint32_t now, char reply
         if (digit(frame[14]) == 1) rounds = 1;
         else if (digit(frame[14]) == 2) rounds = SHOOTER_BURST_MAX;
         if (!rounds) shooter_stop();
-        else if (base->armed) shooter_fire(rounds);
+        else if (base->armed) { if (!shooter_fire(rounds)) rounds = 0; }
         else rounds = 0;                       /* locked chassis: refuse the shot */
         reply_with(frame, 'f', rounds, reply);
         return 1;
@@ -238,6 +238,10 @@ int car_route(Base *base, const char frame[BASE_FRAME], uint32_t now, char reply
             return 1;
         case 7:
             reply_with(frame, 'g', g_follow, reply);
+            return 1;
+        case 8:
+            /* Protocol revision 1 + gimbal + finite trigger. Low nibble is wiring mode. */
+            reply_with(frame, 'c', (uint16_t)(0x130u | GIMBAL_MODE), reply);
             return 1;
         default:
             reply_with(frame, 'K',

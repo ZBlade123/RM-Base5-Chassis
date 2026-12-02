@@ -1,214 +1,94 @@
-# RM 底盘 V5 · 麦轮底盘 + 云台 + 发射（STM32F103C8T6）
+# RM-Base5-Chassis · RM控制手机版 8.1
 
-贵州大学 RoboMaster 校内赛步兵战车的电控基线：**裸机、寄存器级、不依赖 HAL / CMSIS / 标准外设库**，
-一个 18 字节定长帧就把「手机蓝牙 → 底盘四轮 → 云台两轴 → 发射机构」全部串起来，
-所有状态机都能在电脑上跑仿真验证（不用接板子就能测协议、时序和安全闸门）。
+STM32F103C8T6 四轮麦克纳姆底盘与 Android 蓝牙遥控工程，包含双轴舵机云台和水弹机构的有限次触发。固件使用寄存器与裸机状态机；App 使用 Android 原生控件，无 Gradle、AndroidX 或网络依赖。
 
-- 底盘固件 `Base5-*.hex`：只做底盘（四路麦轮 + 会话 + 看门狗），Code ≈ 1.4 KB
-- 车载固件 `Base5-Car-*.hex`：底盘之上叠加云台与发射（编译期 `CAR_EXT=1`），Code ≈ 3.0 KB
-- 手机 App `release/RM-Base-V5.apk`：横屏，左侧六个方向键（按住走、松手停）+ 右侧云台微调/回中/跟随 + 单发/三连
-- 电脑端 `tools/base_frame.ps1`：一条命令发帧，台架调试不用掏手机
+**当前入口：** [下载 8.1](release/8.1/) · [快速开始](docs/getting-started.md) · [接线](docs/hardware.md) · [开发与测试](docs/development.md) · [完整文档](docs/README.md)
 
-> 同一套帧协议既能被手机 App 用，也能被 PowerShell / 串口助手 / 你自己的上位机用；
-> 想换成 WiFi、NRF24L01、裁判系统串口，只要替换「字节从哪来」，其余一行都不用改。
+## 先下载什么
 
----
-
-## 1. 硬件
-
-| 项目 | 型号 / 说明 |
+| 文件 | 用途 |
 | --- | --- |
-| 主控 | STM32F103C8T6，**8 MHz 内部 HSI**，没有外部晶振（所以波特率、PWM 频率都按 8 MHz 算） |
-| 底盘板 | 立创 EDA 工程 `降压麦轮_2026-11-03.epro` → 对应 Keil 工程 `RM-Base-V5-PCB1103.uvprojx` |
-| 电机驱动 | TB6612FNG ×2（U11 / U12），STBY 接板内 3.3V，VM 接 5V |
-| 电机 | 减速麦轮 ×4，开环 PWM 1 kHz（TIM2，PSC=7 / ARR=999） |
-| 蓝牙 | JDY-31（HC-05 兼容，经典蓝牙 SPP），USART1 9600 8N1，模块 TX→PA10 / RX→PA9 |
-| 云台 | 二维总线舵机（默认 `GIMBAL_MODE 2`：USART3 TX = PB10，115200，帧 `#001P1500T0200!`）；也可 `GIMBAL_MODE 1` 改用两条 PWM（PA8 / PB0） |
-| 发射 | PB14 高电平触发 MOS（HW-517 一类），主回路串保险 |
+| [RM控制手机版.apk](release/8.1/RM控制手机版.apk) | Android 6.0 及以上，横屏摇杆、滑动云台、模式切换、按钮触发、0–100% 输出上限 |
+| [Base5-Car-PCB1103.hex](release/8.1/Base5-Car-PCB1103.hex) | **PCB1103 + 总线舵机**，默认选这一份 |
+| [Base5-Car-PCB1103-PWM.hex](release/8.1/Base5-Car-PCB1103-PWM.hex) | **PCB1103 + 普通三线 PWM 舵机**，与上一份二选一 |
+| [manifest.json](release/8.1/manifest.json) | 版本、文件大小及 SHA-256，用于核对下载文件 |
 
-**轮序 `FL, RL, RR, FR`，正转即前进。** PCB1103 板上右后轮是 `PA0 / PB15-PB5`，
-B 通道插座的 M+ / M− 本来就是反的 —— 固件里已经把极性算进去了，**照丝印插，别自己调换**。
+8.1 APK 与车载版 8.0 固件兼容；已烧好 8.0 车载固件，只需覆盖安装 APK。不要把当前 App 与纯底盘、自检或回显固件混用。当前 App 包名为 `org.rmbase.standalone`，版本 8.1 / 构建号 12，桌面名称 **RM控制手机版**。
 
-### 引脚速查
+## 第一次使用
 
-| 功能 | 引脚 |
+1. 确认板型和舵机接法，按 [硬件说明](docs/hardware.md) 接线，选择对应 HEX。
+2. 烧录后让主控独立上电运行，`BOOT0=0`；首次检查时保持动力机构断开。
+3. 安卓系统中配对小车蓝牙模块，安装 APK，打开 App 选择小车模块。
+4. 等到主控及车载功能确认，再手动解锁。摇杆松手停车，右上急停锁定；轮速滑条调的是**开环输出比例，不是实测 rpm**。
+
+经典蓝牙 SPP 不支持本项目的 iPhone 连接方式。蓝牙只是“连上”不代表主控握手通过；遇到问题先看 [蓝牙排查](docs/蓝牙排查操作步骤.md)。
+
+## 仓库怎么读
+
+```text
+android/             当前 Android App 源码及打包脚本
+firmware/            当前底盘、云台、机构、板级驱动和 Keil 工程生成器
+tests/               C/Java 互通、时序、寄存器、摇杆与 ARM 镜像仿真
+  stubs/             主机测试用 Android 接口替身，不进入 APK
+tools/               构建入口、工具路径发现、串口发帧工具
+docs/                当前用户与开发文档
+  archive/           旧版说明与实现记录，不能作为当前接线依据
+release/
+  8.1/               当前可安装 APK、两种 HEX、使用说明与哈希清单
+bluetooth-check/     独立蓝牙诊断程序及配套 APK/HEX
+archive/
+  chassis-5.2/       原始 5.1/5.2 纯底盘源码、发布文件和回归
+  releases/8.0/      8.0 竖屏版发布快照
+RM-Base-*.uvprojx    Keil 入口；本板通常打开 PCB1103 或 PCB1103-PWM
+```
+
+根目录构建缓存、AXF/对象文件、IDE 个人状态和签名身份不入库。开发脚本会在 `release/` 顶层生成临时发布副本，读者下载只看带版本号的 `release/8.1/`。
+
+## 源码入口
+
+| 想了解什么 | 从这里开始 |
 | --- | --- |
-| PWM FL / RL / RR / FR | PA1 / PA2 / PA0 / PA3（TIM2 CH2/CH3/CH1/CH4） |
-| 方向 左前 | PA5 / PA4 |
-| 方向 左后 | PA6 / PA7 |
-| 方向 右后 | PB15 / PB5 |
-| 方向 右前 | PB12 / PB13 |
-| 蓝牙 | PA9 (TX) / PA10 (RX)，9600 |
-| 云台（总线） | PB10（USART3 TX，只发）115200 |
-| 云台（PWM 备选） | PA8（TIM1_CH1，偏航）/ PB0（TIM3_CH3，俯仰） |
-| 发射 | PB14 |
-| 调试 | SWD（PA13/PA14）；PA15 与 PB3/PB4 是 JTAG 脚，固件已关 JTAG 只留 SWD |
+| 主控如何启动、收发与输出 | [firmware/board.c](firmware/board.c) |
+| 会话、序号、CRC、底盘混控 | [firmware/base.c](firmware/base.c) |
+| 云台、机构、功能核验的路由 | [firmware/car.c](firmware/car.c) |
+| 舵机驱动和双模式引脚 | [firmware/carhw.c](firmware/carhw.c)、[gimbal.c](firmware/gimbal.c) |
+| 有限次触发时序 | [firmware/shooter.c](firmware/shooter.c) |
+| 手机界面、摇杆、云台滑动 | [Desk.java](android/src/org/rmbase/standalone/Desk.java)、[JoystickView.java](android/src/org/rmbase/standalone/JoystickView.java)、[GimbalPad.java](android/src/org/rmbase/standalone/GimbalPad.java) |
+| 蓝牙握手与单请求收发 | [Link.java](android/src/org/rmbase/standalone/Link.java)、[ReplyInput.java](android/src/org/rmbase/standalone/ReplyInput.java) |
+| 输出上限和坐标变换 | [ControlMath.java](android/src/org/rmbase/standalone/ControlMath.java) |
 
----
-
-## 2. 通信协议：18 字节定长帧
-
-```
-~B5M1a2b3c4d1c2\n
- │ │└┬┘└──┬──┘└┬┘└┬┘
- │ │ │    │     │  └── CRC8（poly 0x07，init 0，覆盖前 15 字节）
- │ │ │    │     └───── 值：3 位十六进制
- │ │ │    └─────────── 会话号：8 位十六进制（H 建立，之后每帧必须一致）
- │ │ └──────────────── 类型字母
- │ └────────────────── 协议版本 'B5'
- └──────────────────── 帧头 '~'（收到即复位接收缓冲，天然抗错位）
+```mermaid
+flowchart LR
+    UI[Android 摇杆与按钮] --> Link[单个在途请求]
+    Link <-->|经典蓝牙 SPP / 18 字节帧| Board[USART1 / board.c]
+    Board --> Base[底盘状态与混控]
+    Board --> Car[云台及机构状态机]
+    Base --> Wheels[四路 PWM]
+    Car --> Servos[双轴舵机]
+    Car --> Trigger[有限次输出]
 ```
 
-- 一帧 18 字节，最后一位是 `\n`；`base_byte()` 只有在「收满 18 字节且末位是 LF」时才交给解析器。
-- 会话号用来**丢弃旧回包**，不是密钥；`H` 每次重连都会换一个新的。
-- 主控一次只处理一个未完成的请求：应答没发完就不接受新帧 —— 简单但足够，手机侧 ~45 ms 一帧。
+## 构建与测试
 
-### 2.1 底盘层（`firmware/base.c`）
-
-| 类型 | 含义 | 值 | 应答 |
-| --- | --- | --- | --- |
-| `H` | 建立会话（方向必须为 0） | `000` | `H` 回填新会话 |
-| `A` | 解锁（必须先 `H`，方向为 0） | `000` | `R` 已解锁 / `L` 锁定 |
-| `S` | 停车并回到锁定 | `000` | `L` |
-| `M` | 按离散方向运动（2 位序号 + 1 位方向） | 0 停 / 1 前进 / 2 后退 / 3 左移 / 4 右移 / 5 自转 / 6 反自转 | `R` / `L` |
-
-所有非 `H` 帧都要满足 `会话相同` 且 `序号 == 上一序号 + 1`，否则直接丢 —— 这就是重放防护。
-断链 350 ms 自动清零，重连必须重新解锁（上电永不自己动）。
-
-### 2.2 车载层（`firmware/car.c`，只有 `CAR_EXT=1` 的固件认识）
-
-| 类型 | 含义 | 值 | 应答 |
-| --- | --- | --- | --- |
-| `V` | 模拟量行驶（需要已解锁） | `vx_code << 6 \| vy_code`，各 6 位，31 = 0 | `v` |
-| `Z` | 模拟量自转（需要已解锁） | `wz + 1000`（1000 = 不转） | `z` |
-| `G` | 「云台系驱动」开关 | 0 车体系 / 1 云台系 | `g` |
-| `Y` | 云台偏航目标角 | 0.1° 单位，0~1800 | `y` 回实际角 |
-| `P` | 云台俯仰目标角 | 0.1° 单位，0~1800 | `p` 回实际角 |
-| `X` | 云台回中 900/900 | `000` | `x` |
-| `F` | 发射 | 1 单发 / 2 三连发 | `f` 回接受发数 |
-| `I` | 改总线舵机 ID | 0~254（广播 `#255PIDxxx!`） | `i` |
-| `Q` | 查询 | 0 底盘锁 / 1 偏航 / 2 俯仰 / 3 发射 / 4 行驶矢量 / 5 自转 / 6 解锁+会话 / 7 跟随 | `K` `j` `k` `l` `m` `n` `o` `g` |
-
-车载帧**不推进底盘序号**，所以云台、发射怎么按都不会扰乱底盘状态机。
-
-安全闸门（都在固件里，不靠 App 自觉）：
-
-- 未解锁：`V` / `Z` 回 `l` 拒绝，`F` 回 0；
-- `CAR_LINK_MS 100` 内没有新帧 → 停发射；底盘另有 350 ms 断链清零；
-- 单发 70 ms、两发间隔 90 ms、三连发后 400 ms 冷却；
-- 1.8 s 滑动窗口占空预算，防止锁死 MOS 烧线圈；
-- 云台 100 ms 没有新目标就冻结在最后角度；云台斜坡 60/20 ms（≈3000°/s），不会瞬间甩到极限。
-
----
-
-## 3. 目录
-
-```
-firmware/   裸机固件
-  base.c/h        底盘：18 字节帧、会话/解锁/看门狗、麦轮逆解、模拟量混控
-  car.c/h         车载层：扩展字母分派、云台系跟随、安全闸门
-  gimbal.c/h      两轴目标角、限幅、斜坡、回中
-  shooter.c/h     发射时序与占空预算
-  carhw.c/h       硬件层：总线舵机串口 / PWM 舵机 / 发射口，编译期二选一
-  board.c         寄存器级板级初始化与主循环（RR_ALT 0/1/2 三套引脚）
-  board-pcb1103.c RR_ALT=2（本板）  board-pa15.c RR_ALT=1  board-pb10.c RR_ALT=0
-  build.ps1       ArmCC5 无头编译，一次出三套板型 × 两种固件
-  project.ps1     生成 Keil 工程文件（uvprojx / uvoptx）
-android/    手机 App 源码（单 Activity，纯系统 API，无 Gradle、无 AndroidX）
-tests/      主机仿真测试（C 状态机 + 寄存器映射 + 真 Java 发包器对接）
-tools/      base_frame.ps1 手发帧 / gh_push.ps1 推仓库 / gh_tunnel.py 走隧道
-docs/       车载扩展说明、手机 App 说明
-release/    ★ 只有两个文件要拿去用：Base5-Car-PCB1103.hex、RM-Base-V5.apk
-```
-
-**为什么 `release/` 只有一个 hex？** 板型不对烧错了不会坏，但会让你怀疑人生。
-所以仓库里只放本板（PCB1103）那份；另外两套板型（PB10 / PA15 走线）的 hex 与中间产物
-由 `firmware\build.ps1` 生成到 `keil-out\`，需要时自己去拿，`.gitignore` 不入库。
-
----
-
-## 4. 上手三步
-
-### 4.1 烧写
-
-1. 装 Keil MDK5 + ArmCC5（或直接用 `release/Base5-Car-PCB1103.hex`）；
-2. 打开 `RM-Base-V5-PCB1103.uvprojx`（已配好 CMSIS-DAP 与 IROM/IRAM），或 ST-Link Utility / FlyMcu 烧 hex；
-3. 上电后板子**不会自己动**，蓝牙回 `~B5R...` 之前一切都是锁定态。
-
-### 4.2 手机
-
-1. 系统蓝牙里配对 `JDY-31` / `HC-05`（PIN `1234`）；
-2. 装 `release/RM-Base-V5.apk`（横屏），点「连接」→ 选设备；
-3. 状态栏出现「主控已确认」后点「解锁」，「急停」永远在右上角。
-   详细按钮布局见 [`docs/手机APP说明.md`](docs/手机APP说明.md)。
-
-蓝牙连上但收不到字节？按 [`docs/蓝牙排查操作步骤.md`](docs/蓝牙排查操作步骤.md) 的 1→7 步走，工程里自带 `bluetooth-check/` 诊断 App + 诊断 hex，以及 `release/Base5-Echo.hex` 纯回显固件。
-
-### 4.3 电脑（台架调试，不用手机）
+Windows PowerShell，准备 JDK 17、GCC；构建 APK 另需 Android SDK 34/build-tools 34.0.0，构建固件另需 Keil ARM Compiler 5。参数与环境变量详见 [开发说明](docs/development.md)。
 
 ```powershell
-# 只打印帧，不碰串口
-tools\base_frame.ps1 -Dry -Cmd "hs,arm,v 300 0,rot 200,yaw 1050,fire 1,q4"
+# 仅运行测试，不连接设备
+powershell -NoProfile -ExecutionPolicy Bypass -File tests/check.ps1
 
-# 真发：COM5、9600
-tools\base_frame.ps1 -Port COM5 -Cmd "hs,arm,move 1,q0"
+# 测试、构建固件、签名 APK、生成 release/8.1
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/build-final.ps1
 ```
 
-支持的命令字：`hs / arm / stop / move <dir> / v <vx> <vy> / rot <wz> / yaw <0..1800> / pitch <0..1800> / centre / fire <1|2> / follow <0|1> / id <n> / q0..q7`。
+用 Keil 时先选择正确目标，再 Build；构建输出放在 `keil-out/`，本目录不随仓库提供。当前板默认打开 [RM-Base-V5-PCB1103.uvprojx](RM-Base-V5-PCB1103.uvprojx)；PWM 舵机使用 [PWM 工程](RM-Base-V5-PCB1103-PWM.uvprojx)。其他板型见硬件文档。
 
----
+## 验证边界
 
-## 5. 重建与测试
+主机回归覆盖通信、CRC、超时、松手、急停、连续多轴操作、慢链路、两种舵机配置及旧版兼容；发布 ARM 二进制可通过 `tests/hex_vehicle.py` 直接仿真。
 
-```powershell
-firmware\build.ps1    # 需要 ArmCC 5，默认 D:\keil5\Core\ARM\ARMCC\bin
-android\build.ps1     # 需要 JDK 17 + Android SDK 34（build-tools 34.0.0）
-tests\check.ps1       # 8 组主机测试，全绿才算改对
-```
+蓝牙双向通信及主控烧录曾在本机实板验证。8.1 手机多指手感、舵机实际行程、供电与实际动作次数仍需按装配验收。没有编码器速度环、主控云台位置反馈、弹丸计数或电流检测；回包是指令状态，不能当作机械动作测量。
 
-`tests\check.ps1` 覆盖：
+## 使用与贡献
 
-| 组 | 内容 |
-| --- | --- |
-| Interop | 514 条断言：真 Java 发包器 ↔ 真 C 状态机（握手、解锁、方向、CRC、重放、断链） |
-| registers ×3 | RR_ALT=0/1/2 三套板型的寄存器映射、四路 PWM、换向 70 ms 保护 |
-| car | 车载层：扩展路由、模拟量、跟随旋转、看门狗、发射时序、15 条帧序不变量 |
-| carhw ×2 | 总线舵机（USART3/BRR/帧格式）与 PWM 舵机（TIM1/TIM3）两种模式的寄存器配置 |
-
-改代码前先跑一次 `tests\check.ps1`，改完再跑一次 —— 这套测试就是防止「改云台改坏了底盘」。
-
----
-
-## 6. 想改成你自己的车
-
-| 你要改的 | 改哪里 |
-| --- | --- |
-| 换板 / 换引脚 | `firmware/board.c` 里 `Motor` 表的 `PF[3][4]`，或新增一个 `board-xxx.c`（`#define RR_ALT n` + include） |
-| 换电机方向 | 同上，`Motor.sign` 取反 |
-| 麦轮换全向轮 | `firmware/base.c` 的 `base_mix()` 里四条逆解公式 |
-| 换蓝牙 / 换链路 | 只改 `board.c` 的串口初始化与 `base_byte()` 喂数据的入口；协议层不用动 |
-| 云台换 PWM 舵机 | `-DGIMBAL_MODE=1`（`firmware/carhw.c`） |
-| 加陀螺仪做绝对角 | 在 `firmware/car.c` 里把 `car_yaw10()` 换成陀螺仪积分角即可，跟随逻辑照用 |
-| 8 MHz → 72 MHz 晶振 | `board.c` 的 `BRR`（9600 → 46875）与 TIM2 `PSC`、SysTick 重装值 |
-
----
-
-## 7. 现状与已知限制
-
-- 主机侧测试全绿；**实车验证仍不完整**（PWM 频率、舵机供电、发射器行程需要上手实测）。
-- 云台是位置指令、舵机自带位置环，主控没有 IMU，所以**没有绝对角闭环**；
-  「云台系驱动」（`G`）用的是云台指令角，不是陀螺仪角。
-- 发射不知道弹仓余量，没有卡弹检测与电流采样。
-- 4 路电机是开环占空比，没有编码器测速与速度环（板上未引出编码器）。
-- 蓝牙是经典 SPP：**iPhone 用不了**（iOS 只有 BLE），请用 Android 或电脑。
-
-## 8. 历史
-
-本仓库取代了早先的 HAL 版麦轮步兵固件（v3.x，STM32F103C8T6 + HAL + 图形化驱动）。
-旧实现留在仓库历史里（`RM-Infantry-Car` 仓库），本仓库是重写后的裸机版本：
-更小、更快、可完全离线仿真。
-
-## 9. 许可
-
-代码供贵州大学 RoboMaster 校内赛及后续队伍参考使用；引用或二次开发请保留本文件与
-`docs/` 下的说明。第三方型号名（TB6612FNG、JDY-31、HW-517 等）归各自厂商所有。
+提交问题请附 App 版本、HEX 文件名、板型、复现步骤和收发计数，见 [贡献说明](CONTRIBUTING.md)。原有参考使用说明及第三方边界见 [使用说明](LICENSE.md)。

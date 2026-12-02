@@ -33,12 +33,13 @@ void shooter_init(void) {
     shooter_hw_level(0);
 }
 
-void shooter_fire(uint8_t rounds) {
-    if (!rounds) { shooter_stop(); return; }
+uint8_t shooter_fire(uint8_t rounds) {
+    if (!rounds) { shooter_stop(); return 1; }
     if (rounds > SHOOTER_BURST_MAX) rounds = SHOOTER_BURST_MAX;
     /* A request while busy is ignored: the gearbox is already cycling. */
-    if (state != ST_IDLE) return;
+    if (state != ST_IDLE || rounds_left) return 0;
     rounds_left = rounds;
+    return 1;
 }
 
 void shooter_stop(void) {
@@ -47,7 +48,7 @@ void shooter_stop(void) {
     rounds_left = 0;
 }
 
-uint8_t shooter_busy(void) { return (uint8_t)(state != ST_IDLE); }
+uint8_t shooter_busy(void) { return (uint8_t)(state != ST_IDLE || rounds_left); }
 uint16_t shooter_count(void) { return count; }
 
 void shooter_tick(uint32_t now) {

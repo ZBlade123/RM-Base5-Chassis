@@ -14,6 +14,7 @@ final class ReplyInput implements Runnable {
     private boolean armed, expecting, matched, canceled;
     private boolean ext;
     private char extOp;
+    private int expectedValue=-1;
     private int extValue;
     private char lastLetter;
     private int lastValue;
@@ -37,7 +38,12 @@ final class ReplyInput implements Runnable {
 
     /** Vehicle-layer request: match the reply letter, tolerate any echoed value. */
     synchronized void expectExt(char op) {
+        expectExt(op,-1);
+    }
+
+    synchronized void expectExt(char op,int value) {
         this.extOp = op;
+        expectedValue=value;
         expecting = true;
         matched = false;
         ext = true;
@@ -88,7 +94,7 @@ final class ReplyInput implements Runnable {
                         lastValue = Wire.valueOf(d);
                         lastFrameMs = System.currentTimeMillis();
                         if (!expecting) continue;
-                        boolean hit = ext ? lastLetter == extOp
+                        boolean hit = ext ? lastLetter == extOp && (expectedValue<0 || expectedValue==lastValue)
                                          : Wire.confirmed(d, session, sequence, direction, armed);
                         if (!hit) continue;
                         if (ext) extValue = lastValue;

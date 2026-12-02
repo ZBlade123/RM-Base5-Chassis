@@ -11,8 +11,8 @@ enum {
     GIMBAL_MIN10 = 0,
     GIMBAL_MAX10 = 1800,
     GIMBAL_CENTRE10 = 900,
-    GIMBAL_PITCH_MIN10 = 0,
-    GIMBAL_PITCH_MAX10 = 1800,
+    GIMBAL_PITCH_MIN10 = 200,
+    GIMBAL_PITCH_MAX10 = 1600,
     GIMBAL_PITCH_CENTRE10 = 900,
     GIMBAL_SLEW10 = 60,          /* tenths of a degree per 20 ms tick */
     GIMBAL_TICK_MS = 20,
@@ -27,6 +27,7 @@ int16_t gimbal_pitch10(void);
 int16_t gimbal_target_yaw10(void);
 int16_t gimbal_target_pitch10(void);
 void gimbal_centre(void);
+void gimbal_hold(void);
 /* Bus servos leave the factory on ID 0; call once per servo with only that
    servo on the wire. No effect in PWM mode. */
 void gimbal_set_id(uint8_t id);

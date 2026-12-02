@@ -21,7 +21,7 @@ enum {
 
 void shooter_init(void);
 /* 0 = stop now, 1 = one round, up to SHOOTER_BURST_MAX rounds. */
-void shooter_fire(uint8_t rounds);
+uint8_t shooter_fire(uint8_t rounds);
 void shooter_stop(void);
 void shooter_tick(uint32_t now);
 uint8_t shooter_busy(void);

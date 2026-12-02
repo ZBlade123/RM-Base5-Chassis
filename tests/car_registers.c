@@ -42,7 +42,7 @@ int main(void) {
 
 #if GIMBAL_MODE == 2
     assert(REG(0x40021000u + 0x1C) & (1u << 18));    /* USART3 clock */
-    assert(nibble(0x40010C00u, 10) == 0xB);          /* PB10 AF push-pull */
+    assert(nibble(0x40010C00u, 10) == 0xF);          /* PB10 AF open drain */
     assert(REG(0x40004800u + 0x08) == 69);           /* 115200 @ 8 MHz */
     assert(REG(0x40004800u + 0x0C) == ((1u << 13) | (1u << 3)));
 
@@ -55,6 +55,15 @@ int main(void) {
     memset(buf, 0, sizeof buf);
     carhw_bus_frame(buf, 2, 2500, 9999);
     assert(memcmp(buf, "#002P2500T9999!", 15) == 0);
+    /* Queue both axes without spinning on the UART, then drain incrementally. */
+    REG(0x40004800u) = 0;
+    gimbal_hw_set(0,900,200); gimbal_hw_set(1,900,200);
+    assert(!carhw_fault()); carhw_tick();
+    REG(0x40004800u) = 0x80;
+    for (unsigned i=0; i<30; ++i) carhw_tick();
+    assert(bus_head==bus_tail && !carhw_fault());
+    for (unsigned i=0;i<5;++i) carhw_bus_raw(buf,15);
+    assert(carhw_fault() && bus_head==bus_tail);
     printf("PASS: carhw bus mode, USART3 115200 on PB10, frame format, PB14 trigger\n");
 #else
     assert(REG(0x40012C00u + 0x28) == 7 && REG(0x40012C00u + 0x2C) == 19999);

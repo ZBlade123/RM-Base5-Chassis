@@ -11,6 +11,9 @@
 #ifndef GIMBAL_MODE
 #define GIMBAL_MODE 2
 #endif
+#if GIMBAL_MODE != 1 && GIMBAL_MODE != 2
+#error GIMBAL_MODE must be 1 (PWM) or 2 (bus)
+#endif
 
 enum {
     GIMBAL_HW_YAW = 0,
@@ -20,6 +23,8 @@ enum {
 };
 
 void carhw_init(void);
+void carhw_tick(void);
+uint8_t carhw_fault(void);
 /* axis: GIMBAL_HW_YAW / GIMBAL_HW_PITCH, deg10: 0..1800, travel_ms: bus hint. */
 void gimbal_hw_set(uint8_t axis, int16_t deg10, uint16_t travel_ms);
 void shooter_hw_level(uint8_t on);

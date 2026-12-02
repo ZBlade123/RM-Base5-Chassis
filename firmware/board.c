@@ -7,6 +7,7 @@
 #endif
 #if CAR_EXT
 #include "car.h"
+#include "carhw.h"
 #endif
 #ifndef REG
 #define REG(a) (*(volatile uint32_t *)(a))
@@ -20,6 +21,9 @@
 #define IWDG 0x40003000u
 #if !defined(RR_ALT) || (RR_ALT != 0 && RR_ALT != 1 && RR_ALT != 2)
 #error Select a supported board profile
+#endif
+#if CAR_EXT && GIMBAL_MODE == 2 && RR_ALT == 0
+#error PB10 is a motor direction output on RR-PB10; use PWM gimbal mode on that profile
 #endif
 
 static volatile uint32_t ms;
@@ -101,6 +105,8 @@ int main(void){
         uint32_t now=ms,sr=REG(U1); base_tick(&b,now);
 #if CAR_EXT
         car_tick(&b,now);
+        carhw_tick();
+        if(carhw_fault()){base_drop(&b);car_lock();sent=BASE_FRAME;}
 #endif
         if(sr & 0x2Fu){
             char c=(char)REG(U1+4);
@@ -120,7 +126,12 @@ int main(void){
                        letter it does not know arrives with an unexpected sequence. */
                     else if(car_route(&b,reader.data,now,reply))sent=0;
 #endif
-                    else if(base_receive(&b,reader.data,now,reply))sent=0;
+                    else if(base_receive(&b,reader.data,now,reply)) {
+                        sent=0;
+#if CAR_EXT
+                        if(reader.data[3]=='S' || reader.data[3]=='H') car_lock();
+#endif
+                    }
                 }
             }
         }

@@ -54,6 +54,11 @@ void gimbal_centre(void) {
     pitch_aim = GIMBAL_PITCH_CENTRE10;
 }
 
+void gimbal_hold(void) {
+    yaw_aim = yaw_now;
+    pitch_aim = pitch_now;
+}
+
 /* Called every pass; the slew only advances on the 20 ms grid. */
 void gimbal_tick(uint32_t now) {
     if ((uint32_t)(now - last_ms) < GIMBAL_TICK_MS) return;

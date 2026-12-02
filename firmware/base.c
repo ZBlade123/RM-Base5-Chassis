@@ -48,9 +48,9 @@ int base_receive(Base *b, const char *f, uint32_t now, char *rep) {
     } else {
         if (session != b->session || seq != (uint8_t)(b->sequence + 1)) return 0;
         switch (f[3]) {
-        case 'S': if (dir) return 0; b->armed = 0; b->direction = 0; break;
+        case 'S': if (dir) return 0; b->armed = 0; b->direction = 0; b->vx = b->vy = b->wz = 0; break;
         case 'A': if (dir || b->armed) return 0; b->armed = 1; b->direction = 0; break;
-        case 'M': if (dir > 6 || (dir && !b->armed)) return 0; b->direction = dir; break;
+        case 'M': if (dir > 6 || (dir && !b->armed)) return 0; b->direction = dir; b->vx = b->vy = b->wz = 0; break;
         default: return 0;
         }
     }

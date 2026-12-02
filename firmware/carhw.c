@@ -38,15 +38,33 @@ static uint16_t pulse_of(int16_t deg10) {
 }
 
 #if GIMBAL_MODE == 2
+static char bus_queue[64];
+static uint8_t bus_head, bus_tail, bus_failed;
 static void u3_send(const char *s, unsigned n) {
     unsigned i;
-    for (i = 0; i < n; ++i) {
-        uint32_t guard = 20000u;
-        while (!(REG(U3) & (1u << 7)) && --guard) { }
-        REG(U3 + 4) = (uint8_t)s[i];
-    }
+    unsigned space = (bus_tail - bus_head - 1u) & 63u;
+    if (n > space) { bus_failed = 1; return; }
+    for (i = 0; i < n; ++i) { bus_queue[bus_head] = s[i]; bus_head = (uint8_t)((bus_head + 1u) & 63u); }
 }
 #endif
+
+void carhw_tick(void) {
+#if GIMBAL_MODE == 2
+    if (bus_tail != bus_head && (REG(U3) & (1u << 7))) {
+        REG(U3 + 4) = (uint8_t)bus_queue[bus_tail];
+        bus_tail = (uint8_t)((bus_tail + 1u) & 63u);
+    }
+#endif
+}
+uint8_t carhw_fault(void) {
+#if GIMBAL_MODE == 2
+    uint8_t fault = bus_failed;
+    if (fault) { bus_head = bus_tail = 0; bus_failed = 0; }
+    return fault;
+#else
+    return 0;
+#endif
+}
 
 /* #001P1500T200! -- fixed width, no printf in the firmware. Exported so the
    host test can check the exact bytes without a serial port. */
@@ -77,6 +95,9 @@ void carhw_bus_raw(const char *s, unsigned n) {
 }
 
 void carhw_init(void) {
+#if GIMBAL_MODE == 2
+    bus_head = bus_tail = bus_failed = 0;
+#endif
     REG(RCC + 0x18) |= (1u << 11) | (1u << 2) | (1u << 3);   /* TIM1, IOPA, IOPB */
     REG(RCC + 0x1C) |= (1u << 1);                            /* TIM3 */
     level(PB, CAR_PB14, 0);
@@ -84,7 +105,8 @@ void carhw_init(void) {
 
 #if GIMBAL_MODE == 2
     REG(RCC + 0x1C) |= (1u << 18);                           /* USART3 */
-    mode(PB, CAR_PB10, 0xB);                                 /* AF push-pull 50 MHz */
+    level(PB, CAR_PB10, 1);
+    mode(PB, CAR_PB10, 0xF);                                 /* single-wire bus: AF open drain */
     REG(U3 + 0x08) = 69;                                     /* 115200 @ 8 MHz (+0.2 %) */
     REG(U3 + 0x0C) = (1u << 13) | (1u << 3);                 /* UE | TE */
 #else
@@ -102,6 +124,7 @@ void carhw_init(void) {
     REG(TIM3 + 0x14) = 1; REG(TIM3) = 1;
     mode(PB, 0, 0xB);
 #endif
+    level(PB, CAR_PB14, 0);
 }
 
 void gimbal_hw_set(uint8_t axis, int16_t deg10, uint16_t travel_ms) {

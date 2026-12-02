@@ -1,0 +1,14 @@
+* text=auto
+*.java text eol=lf
+*.c text eol=lf
+*.h text eol=lf
+*.py text eol=lf
+*.md text eol=lf
+*.ps1 text eol=crlf
+*.uvprojx text eol=crlf
+*.uvoptx text eol=crlf
+*.apk binary
+*.axf binary
+*.hex -text -whitespace
+/release/** -text -whitespace
+/archive/releases/** -text -whitespace

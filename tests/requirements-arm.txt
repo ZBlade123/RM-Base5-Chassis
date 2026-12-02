@@ -1,0 +1,4 @@
+# Optional ARM binary emulation only; not required by check.ps1.
+unicorn==2.1.4
+intelhex==2.3.0
+capstone==5.0.9

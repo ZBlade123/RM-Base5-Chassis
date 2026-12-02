@@ -1,6 +1,8 @@
-param([string]$CompilerBin = 'D:\keil5\Core\ARM\ARMCC\bin')
+param([string]$CompilerBin)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
+. (Join-Path $root 'tools/BuildPaths.ps1')
+$CompilerBin=Resolve-BuildArm $CompilerBin
 $release = [IO.Directory]::CreateDirectory((Join-Path $root 'release')).FullName
 $work = [IO.Directory]::CreateDirectory((Join-Path ([IO.Path]::GetTempPath()) ('base5-arm-' + [guid]::NewGuid().ToString('N')))).FullName
 Copy-Item -Path (Join-Path $PSScriptRoot '*.c'),(Join-Path $PSScriptRoot '*.h'),(Join-Path $PSScriptRoot '*.s'),(Join-Path $PSScriptRoot '*.sct') -Destination $work
@@ -13,9 +15,13 @@ try {
     RunArm 'armasm.exe' @('--cpu','Cortex-M3','startup.s','-o','startup.o')
     $flags = @('--cpu','Cortex-M3','--c99','--library_type=microlib','-O2','-c')
     RunArm 'armcc.exe' ($flags + @('base.c','-o','base.o'))
-    # Vehicle layer objects: identical for every board profile.
-    foreach ($src in 'car','gimbal','shooter','carhw') {
-        RunArm 'armcc.exe' ($flags + @('-DCAR_EXT=1','-DGIMBAL_MODE=2',"$src.c",'-o',"$src.o"))
+    foreach ($src in 'gimbal','shooter') {
+        RunArm 'armcc.exe' ($flags + @('-DCAR_EXT=1',"$src.c",'-o',"$src.o"))
+    }
+    foreach ($mode in 2,1) {
+        foreach ($src in 'car','carhw') {
+            RunArm 'armcc.exe' ($flags + @('-DCAR_EXT=1',"-DGIMBAL_MODE=$mode","$src.c",'-o',"$src-$mode.o"))
+        }
     }
     foreach ($profile in 'PB10','PA15','PCB1103') {
         $alt = @('PB10','PA15','PCB1103').IndexOf($profile)
@@ -25,16 +31,17 @@ try {
         RunArm 'armcc.exe' ($flags + @("-DRR_ALT=$alt",'board.c','-o','board.o'))
         RunArm 'armlink.exe' @('--cpu','Cortex-M3','--library_type=microlib','--scatter','base.sct','--entry','Reset_Handler','--strict','startup.o','base.o','board.o','-o',"$name.axf")
         RunArm 'fromelf.exe' @('--i32combined',"--output=$name.hex","$name.axf")
-        # 2) same chassis plus the vehicle layer
-        RunArm 'armcc.exe' ($flags + @("-DRR_ALT=$alt",'-DCAR_EXT=1','board.c','-o','board-car.o'))
-        RunArm 'armlink.exe' @('--cpu','Cortex-M3','--library_type=microlib','--scatter','base.sct','--entry','Reset_Handler','--strict','startup.o','base.o','board-car.o','car.o','gimbal.o','shooter.o','carhw.o','-o',"$carName.axf")
-        RunArm 'fromelf.exe' @('--i32combined',"--output=$carName.hex","$carName.axf")
         $keilOut=[IO.Directory]::CreateDirectory((Join-Path $root "keil-out\$profile")).FullName
-        Copy-Item -LiteralPath "$name.hex","$name.axf","$carName.hex","$carName.axf" -Destination $keilOut -Force
-        # release/ only carries the image people actually flash on this board.
-        # Other profiles stay in keil-out/ so nobody flashes the wrong hex by mistake.
-        if ($profile -eq 'PCB1103') {
-            Copy-Item -LiteralPath "$carName.hex" -Destination $release -Force
+        Copy-Item -LiteralPath "$name.hex","$name.axf" -Destination $keilOut -Force
+        # PB10 belongs to a motor on the legacy RR-PB10 board, so that profile uses PWM.
+        $modes=if($profile -eq 'PCB1103'){@(2,1)}elseif($profile -eq 'PB10'){@(1)}else{@(2)}
+        foreach ($mode in $modes) {
+            $image=if($profile -eq 'PCB1103' -and $mode -eq 1){"$carName-PWM"}else{$carName}
+            RunArm 'armcc.exe' ($flags + @("-DRR_ALT=$alt",'-DCAR_EXT=1',"-DGIMBAL_MODE=$mode",'board.c','-o','board-car.o'))
+            RunArm 'armlink.exe' @('--cpu','Cortex-M3','--library_type=microlib','--scatter','base.sct','--entry','Reset_Handler','--strict','startup.o','base.o','board-car.o',"car-$mode.o",'gimbal.o','shooter.o',"carhw-$mode.o",'-o',"$image.axf")
+            RunArm 'fromelf.exe' @('--i32combined',"--output=$image.hex","$image.axf")
+            Copy-Item -LiteralPath "$image.hex","$image.axf" -Destination $keilOut -Force
+            if($profile -eq 'PCB1103'){Copy-Item -LiteralPath "$image.hex" -Destination $release -Force}
         }
     }
 # 3) wire test image: echoes every byte, nothing else (see board-echo.c)

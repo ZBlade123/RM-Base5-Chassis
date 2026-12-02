@@ -1,0 +1,29 @@
+{
+    "version":  "8.1",
+    "versionCode":  12,
+    "package":  "org.rmbase.standalone",
+    "label":  "RM控制手机版",
+    "board":  "PCB1103",
+    "files":  [
+                  {
+                      "sha256":  "E4F42E93F49A5A1C4BC2BB9E9C1223BD522FE12793DB3483A815004A420270D4",
+                      "name":  "RM控制手机版.apk",
+                      "bytes":  29069
+                  },
+                  {
+                      "sha256":  "BFED5E31C5618FB1C069DCEF2D65EA43EDE87CB09A76926C28EBD14F1FC6139E",
+                      "name":  "Base5-Car-PCB1103.hex",
+                      "bytes":  13813
+                  },
+                  {
+                      "sha256":  "47F0F251166A6B12455352E7B0C33E5825B6AA10C2C6E2B71D208FF08E84C3EA",
+                      "name":  "Base5-Car-PCB1103-PWM.hex",
+                      "bytes":  13588
+                  },
+                  {
+                      "sha256":  "19507D58FBD811A6A1D2DA1E573B8277183FFA8F6418041D07789761055370BF",
+                      "name":  "README.md",
+                      "bytes":  3069
+                  }
+              ]
+}

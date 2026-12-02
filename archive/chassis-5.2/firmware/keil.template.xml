@@ -1,0 +1,25 @@
+<?xml version='1.0' encoding='UTF-8' standalone='no'?>
+<Project xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:noNamespaceSchemaLocation='project_projx.xsd'>
+  <SchemaVersion>2.1</SchemaVersion><Header>### uVision Project, (C) Keil Software</Header>
+  <Targets><Target>
+    <TargetName>RR-PB10</TargetName><ToolsetNumber>0x4</ToolsetNumber><ToolsetName>ARM-ADS</ToolsetName>
+    <pCCUsed>5060960::V5.06 update 7 (build 960)::ARMCC</pCCUsed><uAC6>0</uAC6>
+    <TargetOption><TargetCommonOption>
+      <Device>STM32F103C8</Device><Vendor>STMicroelectronics</Vendor><PackID>Keil.STM32F1xx_DFP.2.4.0</PackID>
+      <Cpu>IROM(0x08000000,0x10000) IRAM(0x20000000,0x5000) CPUTYPE("Cortex-M3") CLOCK(8000000) ELITTLE</Cpu>
+      <FlashDriverDll>UL2CM3(-S0 -C0 -P0 -FD20000000 -FC1000 -FN1 -FF0STM32F10x_128 -FS08000000 -FL010000 -FP0($$Device:STM32F103C8$Flash\STM32F10x_128.FLM))</FlashDriverDll>
+      <OutputDirectory>.\keil-out\PB10\</OutputDirectory><OutputName>Base5-RR-PB10</OutputName><CreateExecutable>1</CreateExecutable><CreateHexFile>1</CreateHexFile><DebugInformation>1</DebugInformation><ListingPath>.\keil-out\PB10\</ListingPath>
+    </TargetCommonOption>
+    <DllOption><SimDllName>SARMCM3.DLL</SimDllName><SimDllArguments>-REMAP</SimDllArguments><SimDlgDll>DCM.DLL</SimDlgDll><SimDlgDllArguments>-pCM3</SimDlgDllArguments><TargetDllName>SARMCM3.DLL</TargetDllName><TargetDllArguments></TargetDllArguments><TargetDlgDll>TCM.DLL</TargetDlgDll><TargetDlgDllArguments>-pCM3</TargetDlgDllArguments></DllOption>
+    <Utilities><Flash1><UseTargetDll>1</UseTargetDll><UseExternalTool>0</UseExternalTool><RunIndependent>0</RunIndependent><UpdateFlashBeforeDebugging>1</UpdateFlashBeforeDebugging><Capability>1</Capability><DriverSelection>4096</DriverSelection></Flash1><bUseTDR>1</bUseTDR><Flash2>BIN\UL2CM3.DLL</Flash2></Utilities>
+    <TargetArmAds><ArmAdsMisc><AdsCpuType>"Cortex-M3"</AdsCpuType><useUlib>1</useUlib><hadIROM>1</hadIROM><hadIRAM>1</hadIRAM><OnChipMemories><IRAM><Type>0</Type><StartAddress>0x20000000</StartAddress><Size>0x5000</Size></IRAM><IROM><Type>1</Type><StartAddress>0x08000000</StartAddress><Size>0x10000</Size></IROM></OnChipMemories></ArmAdsMisc>
+    <Cads><Optim>3</Optim><uC99>1</uC99><VariousControls><MiscControls></MiscControls><Define></Define><Undefine></Undefine><IncludePath></IncludePath></VariousControls></Cads>
+    <LDads><umfTarg>0</umfTarg><useFile>1</useFile><ScatterFile>.\firmware\base.sct</ScatterFile><Misc>--entry Reset_Handler</Misc></LDads></TargetArmAds>
+    </TargetOption>
+    <Groups><Group><GroupName>Base only</GroupName><Files>
+      <File><FileName>startup.s</FileName><FileType>2</FileType><FilePath>.\firmware\startup.s</FilePath></File>
+      <File><FileName>board-pb10.c</FileName><FileType>1</FileType><FilePath>.\firmware\board-pb10.c</FilePath></File>
+      <File><FileName>base.c</FileName><FileType>1</FileType><FilePath>.\firmware\base.c</FilePath></File>
+    </Files></Group></Groups>
+  </Target></Targets>
+</Project>
