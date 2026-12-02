@@ -37,5 +37,11 @@ try {
             Copy-Item -LiteralPath "$carName.hex" -Destination $release -Force
         }
     }
+# 3) wire test image: echoes every byte, nothing else (see board-echo.c)
+    RunArm 'armcc.exe' ($flags + @('board-echo.c','-o','board-echo.o'))
+    RunArm 'armlink.exe' @('--cpu','Cortex-M3','--library_type=microlib','--scatter','base.sct','--entry','Reset_Handler','--strict','startup.o','board-echo.o','-o','Base5-Echo.axf')
+    RunArm 'fromelf.exe' @('--i32combined','--output=Base5-Echo.hex','Base5-Echo.axf')
+    Copy-Item -LiteralPath 'Base5-Echo.hex','Base5-Echo.axf' -Destination (Join-Path $root 'keil-out\PCB1103') -Force
+    Copy-Item -LiteralPath 'Base5-Echo.hex' -Destination $release -Force
 } finally { Pop-Location }
 & (Join-Path $PSScriptRoot 'project.ps1')
