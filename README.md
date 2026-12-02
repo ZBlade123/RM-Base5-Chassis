@@ -142,6 +142,8 @@ release/    ★ 只有两个文件要拿去用：Base5-Car-PCB1103.hex、RM-Base
 3. 状态栏出现「主控已确认」后点「解锁」，「急停」永远在右上角。
    详细按钮布局见 [`docs/手机APP说明.md`](docs/手机APP说明.md)。
 
+蓝牙连上但收不到字节？按 [`docs/蓝牙排查操作步骤.md`](docs/蓝牙排查操作步骤.md) 的 1→7 步走，工程里自带 `bluetooth-check/` 诊断 App + 诊断 hex，以及 `release/Base5-Echo.hex` 纯回显固件。
+
 ### 4.3 电脑（台架调试，不用手机）
 
 ```powershell
