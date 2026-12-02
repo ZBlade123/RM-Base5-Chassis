@@ -1,13 +1,13 @@
 {
-    "version":  "8.1",
-    "versionCode":  12,
+    "version":  "7.1",
+    "versionCode":  13,
     "package":  "org.rmbase.standalone",
-    "label":  "RM控制手机版",
+    "label":  "RM远程控制",
     "board":  "PCB1103",
     "files":  [
                   {
-                      "sha256":  "E4F42E93F49A5A1C4BC2BB9E9C1223BD522FE12793DB3483A815004A420270D4",
-                      "name":  "RM控制手机版.apk",
+                      "sha256":  "38691266BB1143F140E52DF88711858E83CFE92871F8AE9E6D7FB5983736D081",
+                      "name":  "RM远程控制.apk",
                       "bytes":  29069
                   },
                   {
@@ -21,9 +21,9 @@
                       "bytes":  13588
                   },
                   {
-                      "sha256":  "19507D58FBD811A6A1D2DA1E573B8277183FFA8F6418041D07789761055370BF",
+                      "sha256":  "29073450178DFD74111E2C41EA85CDB0D2C2F0C4A8D68A22FDD1833BD8CFFE34",
                       "name":  "README.md",
-                      "bytes":  3069
+                      "bytes":  3060
                   }
               ]
 }

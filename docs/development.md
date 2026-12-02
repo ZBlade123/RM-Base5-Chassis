@@ -38,7 +38,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File android/build.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File tools/build-final.ps1
 ```
 
-发布入口根据 AndroidManifest 生成 `release/8.1/`，复制 APK、两份 PCB1103 HEX、使用说明，并生成 SHA-256 清单。顶层 `release/*.apk` 和车载 HEX 是生成副本，Git 忽略。不要手动改 APK 文件名而不更新清单。
+发布入口根据 AndroidManifest 生成 `release/7.1/`，复制 APK、两份 PCB1103 HEX、使用说明，并生成 SHA-256 清单。顶层 `release/*.apk` 和车载 HEX 是生成副本，Git 忽略。不要手动改 APK 文件名而不更新清单。
 
 ## Android 签名
 
@@ -78,7 +78,7 @@ Keil 工程的源文件包含在仓库，AXF/对象缓存不包含；第一次�
 
 ```powershell
 python -m pip install -r tests/requirements-arm.txt
-python tests/hex_vehicle.py release/8.1
+python tests/hex_vehicle.py release/7.1
 python tools/check-repository.py
 ```
 
