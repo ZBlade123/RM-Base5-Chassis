@@ -1,19 +1,19 @@
-# RM-Base5-Chassis · RM远程控制 7.1
+# RM-Base5-Chassis · RM控制手机版 8.1
 
 STM32F103C8T6 四轮麦克纳姆底盘与 Android 蓝牙遥控工程，包含双轴舵机云台和水弹机构的有限次触发。固件使用寄存器与裸机状态机；App 使用 Android 原生控件，无 Gradle、AndroidX 或网络依赖。
 
-**当前入口：** [下载 7.1](release/7.1/) · [快速开始](docs/getting-started.md) · [接线](docs/hardware.md) · [开发与测试](docs/development.md) · [完整文档](docs/README.md)
+**当前入口：** [下载 8.1](release/8.1/) · [快速开始](docs/getting-started.md) · [接线](docs/hardware.md) · [开发与测试](docs/development.md) · [完整文档](docs/README.md)
 
 ## 先下载什么
 
 | 文件 | 用途 |
 | --- | --- |
-| [RM远程控制.apk](release/7.1/RM远程控制.apk) | Android 6.0 及以上，横屏摇杆、滑动云台、模式切换、按钮触发、0–100% 输出上限 |
-| [Base5-Car-PCB1103.hex](release/7.1/Base5-Car-PCB1103.hex) | **PCB1103 + 总线舵机**，默认选这一份 |
-| [Base5-Car-PCB1103-PWM.hex](release/7.1/Base5-Car-PCB1103-PWM.hex) | **PCB1103 + 普通三线 PWM 舵机**，与上一份二选一 |
-| [manifest.json](release/7.1/manifest.json) | 版本、文件大小及 SHA-256，用于核对下载文件 |
+| [RM控制手机版.apk](release/8.1/RM控制手机版.apk) | Android 6.0 及以上，横屏摇杆、滑动云台、模式切换、按钮触发、0–100% 输出上限 |
+| [Base5-Car-PCB1103.hex](release/8.1/Base5-Car-PCB1103.hex) | **PCB1103 + 总线舵机**，默认选这一份 |
+| [Base5-Car-PCB1103-PWM.hex](release/8.1/Base5-Car-PCB1103-PWM.hex) | **PCB1103 + 普通三线 PWM 舵机**，与上一份二选一 |
+| [manifest.json](release/8.1/manifest.json) | 版本、文件大小及 SHA-256，用于核对下载文件 |
 
-7.1 APK 与车载版 8.0 固件兼容；已烧好 8.0 车载固件，只需覆盖安装 APK。不要把当前 App 与纯底盘、自检或回显固件混用。当前 App 包名为 `org.rmbase.standalone`，版本 7.1 / 构建号 12，桌面名称 **RM远程控制**。
+8.1 APK 与车载版 8.0 固件兼容；已烧好 8.0 车载固件，只需覆盖安装 APK。不要把当前 App 与纯底盘、自检或回显固件混用。当前 App 包名为 `org.rmbase.standalone`，版本 8.1 / 构建号 12，桌面名称 **RM控制手机版**。
 
 ## 第一次使用
 
@@ -35,7 +35,7 @@ tools/               构建入口、工具路径发现、串口发帧工具
 docs/                当前用户与开发文档
   archive/           旧版说明与实现记录，不能作为当前接线依据
 release/
-  7.1/               当前可安装 APK、两种 HEX、使用说明与哈希清单
+  8.1/               当前可安装 APK、两种 HEX、使用说明与哈希清单
 bluetooth-check/     独立蓝牙诊断程序及配套 APK/HEX
 archive/
   chassis-5.2/       原始 5.1/5.2 纯底盘源码、发布文件和回归
@@ -43,7 +43,7 @@ archive/
 RM-Base-*.uvprojx    Keil 入口；本板通常打开 PCB1103 或 PCB1103-PWM
 ```
 
-根目录构建缓存、AXF/对象文件、IDE 个人状态和签名身份不入库。开发脚本会在 `release/` 顶层生成临时发布副本，读者下载只看带版本号的 `release/7.1/`。
+根目录构建缓存、AXF/对象文件、IDE 个人状态和签名身份不入库。开发脚本会在 `release/` 顶层生成临时发布副本，读者下载只看带版本号的 `release/8.1/`。
 
 ## 源码入口
 
@@ -77,7 +77,7 @@ Windows PowerShell，准备 JDK 17、GCC；构建 APK 另需 Android SDK 34/buil
 # 仅运行测试，不连接设备
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/check.ps1
 
-# 测试、构建固件、签名 APK、生成 release/7.1
+# 测试、构建固件、签名 APK、生成 release/8.1
 powershell -NoProfile -ExecutionPolicy Bypass -File tools/build-final.ps1
 ```
 
@@ -87,7 +87,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/build-final.ps1
 
 主机回归覆盖通信、CRC、超时、松手、急停、连续多轴操作、慢链路、两种舵机配置及旧版兼容；发布 ARM 二进制可通过 `tests/hex_vehicle.py` 直接仿真。
 
-蓝牙双向通信及主控烧录曾在本机实板验证。7.1 手机多指手感、舵机实际行程、供电与实际动作次数仍需按装配验收。没有编码器速度环、主控云台位置反馈、弹丸计数或电流检测；回包是指令状态，不能当作机械动作测量。
+蓝牙双向通信及主控烧录曾在本机实板验证。8.1 手机多指手感、舵机实际行程、供电与实际动作次数仍需按装配验收。没有编码器速度环、主控云台位置反馈、弹丸计数或电流检测；回包是指令状态，不能当作机械动作测量。
 
 ## 使用与贡献
 

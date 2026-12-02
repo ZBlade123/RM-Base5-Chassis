@@ -67,7 +67,7 @@ public final class Desk extends Activity implements Link.Sink {
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN);
         LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(BG);root.setPadding(dp(6),dp(4),dp(6),dp(4));setContentView(root);
         LinearLayout bar=row();root.addView(bar,new LinearLayout.LayoutParams(-1,dp(46)));
-        TextView title=text("RM远程控制  7.1",19,FG);title.setTypeface(Typeface.DEFAULT,Typeface.BOLD);title.setSingleLine();title.setEllipsize(TextUtils.TruncateAt.END);
+        TextView title=text("RM控制手机版  8.1",19,FG);title.setTypeface(Typeface.DEFAULT,Typeface.BOLD);title.setSingleLine();title.setEllipsize(TextUtils.TruncateAt.END);
         bar.addView(title,new LinearLayout.LayoutParams(0,-2,1));
         connect=button("连接",Color.rgb(26,98,123));fixed(bar,connect,72,42);
         unlock=toggle("驾驶：锁定","驾驶：解锁",false);fixed(bar,unlock,108,42);
