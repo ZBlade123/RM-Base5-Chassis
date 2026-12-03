@@ -54,9 +54,26 @@ public final class VehicleLinkTest {
         public void close()throws Exception{heartbeat.shutdownNow();link.close();worker.join(1500);peer.destroyForcibly();}
     }
     public static void main(String[] args)throws Exception {
+        for(String mode:new String[]{"drop-idle-once","drop-vector-once","late-vector-once","reset-vector-once"}){
+            try(Fixture f=new Fixture(args[0],mode)){
+                waitFor(()->f.link.vehicleReady(),2000,"initial capability: "+mode);
+                if(!mode.equals("drop-idle-once")){
+                    f.link.unlock();waitFor(()->f.armed,1500,"initial arm");f.link.vector(300,0,0);
+                }
+                waitFor(()->f.count('H')>=2,2500,"transient ACK loss must re-handshake without closing: "+mode);
+                waitFor(()->f.link.vehicleReady()&&!f.armed,2000,"recovery must confirm a locked session");
+                int vectors=f.count('V');Thread.sleep(350);
+                check(f.count('V')==vectors&&f.ended==null,"recovery replayed motion or disconnected");
+                int idle=f.count('M');
+                f.link.unlock();waitFor(()->f.armed,1500,"explicit rearm after recovery");
+                waitFor(()->f.count('M')>idle,1500,"neutral heartbeat after rearm");
+                check((Wire.valueOf(AnalogLinkTest.last(f,'M'))&15)==0,"old joystick resumed");
+            }
+        }
         try(Fixture f=new Fixture(args[0],"normal")) {
             waitFor(()->f.link.vehicleReady(),2000,"vehicle capability handshake failed");
             check(f.link.servoMode()==2,"wrong wiring capability");
+            check(f.link.servoWiring()==2,"H4 bus must not be reported as H1/H3");
             waitFor(()->f.count('M')>=45,6000,"idle keep-alive stopped (22-frame regression)");
             check(f.ended==null,"idle disconnected: "+f.ended);
             f.link.command('F',1);Thread.sleep(100);check(f.count('F')==0,"locked fire was transmitted");
@@ -77,14 +94,29 @@ public final class VehicleLinkTest {
         try(Fixture f=new Fixture(args[0],"drop-fire")) {
             waitFor(()->f.link.vehicleReady(),2000,"missing capability");f.link.unlock();
             waitFor(()->f.armed,2000,"missing arm");f.link.command('F',1);
-            waitFor(()->f.ended!=null,2000,"lost response did not terminate session");
+            waitFor(()->f.count('H')>=2,2000,"lost response did not recover session");
+            waitFor(()->f.link.vehicleReady()&&!f.armed,2000,"lost trigger reply must recover locked");
             check(f.count('F')==1,"dangerous duplicate trigger retry");
-            check(f.ended.contains("未确认"),"timeout claimed a confirmed lock");
+            check(f.ended==null,"transient reply loss closed Bluetooth");
         }
         try(Fixture f=new Fixture(args[0],"base-only")) {
             waitFor(()->f.ended!=null,2000,"old firmware was not rejected");
             check(f.ended.contains("配套"),"missing firmware mismatch advice");
             check(!f.link.vehicleReady() && f.count('A')==0,"old firmware permitted arming");
+        }
+        for(String mode:new String[]{"silent-after-drive","drop-all-idle"}){
+            try(Fixture f=new Fixture(args[0],mode)){
+                waitFor(()->f.link.vehicleReady(),2000,"capability before persistent failure");
+                if(mode.equals("silent-after-drive")){f.link.unlock();waitFor(()->f.armed,1500,"arm");f.link.vector(300,0,0);}
+                waitFor(()->f.ended!=null,5500,"persistent failure must stop bounded recovery");
+                check(f.count('H')<=4&&f.count('V')<=1&&f.count('F')==0,"persistent failure retried movement or recovered without limit");
+            }
+        }
+        try(Fixture f=new Fixture(args[0],"old-wiring")){
+            waitFor(()->f.link.vehicleReady(),2000,"legacy wiring-query fallback");
+            check(f.link.servoWiring()==0,"legacy firmware guessed wiring");
+            waitFor(()->f.count('M')>=5,1500,"legacy keepalive");
+            check(f.ended==null&&f.count('H')==1,"unsupported optional wiring query triggered recovery");
         }
         try(Fixture f=new Fixture(args[0],"slow")) {
             waitFor(()->f.link.vehicleReady(),3000,"slow capability failed");

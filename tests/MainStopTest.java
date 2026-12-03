@@ -24,7 +24,7 @@ public final class MainStopTest {
         };
         BluetoothDevice device=new BluetoothDevice(){public BluetoothSocket createRfcommSocketToServiceRecord(UUID u){return socket;}};
         Link link=new Link(device,new Link.Sink(){
-            public void state(Link src,String msg,boolean verified,boolean armed){if(verified)states.add(msg);}
+            public void state(Link src,String msg,boolean verified,boolean armed){if(verified||msg.contains("锁定待确认"))states.add(msg);}
             public void ended(Link src,String msg){states.add(msg);}
             public void note(Link src,String msg){}
         });
@@ -47,7 +47,9 @@ public final class MainStopTest {
                 require(next!=null && next[3]!='A',"re-arm queued before stop acknowledgement");
             } else {
                 String timeout=states.poll(2,TimeUnit.SECONDS);
-                require(timeout!=null && timeout.contains("未确认"),"lost stop falsely confirmed: "+timeout);
+                require(timeout!=null && timeout.contains("锁定待确认"),"lost stop falsely confirmed: "+timeout);
+                byte[] recovering=requests.poll(1,TimeUnit.SECONDS);
+                require(recovering!=null&&recovering[3]=='H',"lost stop must re-handshake without replaying arm");
             }
         } finally {link.close();worker.join(1000);}
     }

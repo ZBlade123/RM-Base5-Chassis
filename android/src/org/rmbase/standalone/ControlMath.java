@@ -10,6 +10,9 @@ final class ControlMath {
         double radius=Math.min(1,length);
         double amplitude=(radius-0.08)/0.92;
         double right=x/length*amplitude, forward=-y/length*amplitude;
+        // About 11 degrees around each cardinal: keep finger drift out of wheel mixing.
+        if(Math.abs(x)<=Math.abs(y)*0.2f){right=0;forward=Math.copySign(amplitude,-y);}
+        else if(Math.abs(y)<=Math.abs(x)*0.2f){forward=0;right=Math.copySign(amplitude,x);}
         double sum=Math.max(1,Math.abs(right)+Math.abs(forward));
         int ceiling=Math.max(0,Math.min(100,speed))*10;
         int vx=(int)(forward/sum*ceiling), horizontal=(int)(-right/sum*ceiling);

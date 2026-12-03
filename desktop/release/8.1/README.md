@@ -1,5 +1,9 @@
 # RM控制电脑版 8.1
 
+构建 8.1.0.1：短暂失去主控应答时，保持蓝牙通道、换新会话重新握手，清除按键与排队操作；恢复后仍需手动解锁，不重发旧运动和触发指令。每次连接最多恢复三次；持续无应答或串口断开仍结束连接，主控 350 ms 停车保护不变。空闲时自动发送心跳。
+
+新版配套 HEX 支持回读实际舵机接法：H1左右/H3上下总线、H4总线，或 PA8左右/H1上下 PWM；显示为 PWM 时，H3 本来就没有输出。旧固件仍可连接，但接法显示未确认。H3 不动作不能仅凭客户端回包认定已修复，仍需核对实机固件与信号。
+
 与手机版 8.1 使用同一套底盘、云台和有限次触发协议。原生 Windows 窗口，键盘移动、鼠标转云台、左键点按触发、滚轮调速，无需重新烧录匹配的车载固件。
 
 ## 下载与运行
@@ -15,7 +19,7 @@
 3. 打开电脑版，取消演示勾选，刷新并选择对应 `COM`，点连接。不要选下载器的调试串口或蓝牙入站端口。
 4. 看到主控与车载功能确认后，按 Enter 或点击控制视窗进入键鼠捕获，再在键盘中立时按 Tab 手动解锁。
 
-程序通过串口配置 9600 8N1，对应现有 USART1。它不会把小车程序刷入板子，也不会修复 BOOT0/供电等独立上电问题。只有配套车载固件支持 Q8 功能确认；纯底盘、自检和回显固件会被拒绝。
+程序通过串口配置 9600 8N1，对应现有 USART1。它不会把小车程序刷入板子，也不会修复 BOOT0/供电等独立上电问题。配套车载固件以 Q8 确认云台/机构功能，再以可选 Q9 回读 H1/H3 总线、H4 总线或 PWM 接法；旧版支持 Q8 但不支持 Q9 时仍可连接并标记舵机接法未知。纯底盘、自检和回显固件会被拒绝。
 
 ## 游戏式按键
 
@@ -47,6 +51,8 @@
 
 ## 源码与构建
 
+初次阅读请先看 [模块导读与调用关系](../../src/README.md)。源码按 UI、Input、Communication、Protocol、Models 分目录，一个传输实现一个文件；`MainForm` 用 partial 按布局、键鼠、连接分开。
+
 ```powershell
 # 在 RM-Base5-Chassis 根目录，不连接任何设备
 powershell -NoProfile -ExecutionPolicy Bypass -File desktop/tests/check.ps1
@@ -57,11 +63,14 @@ powershell -NoProfile -ExecutionPolicy Bypass -File desktop/build.ps1
 
 | 文件 | 内容 |
 | --- | --- |
-| `src/MainForm.cs` | 桌面界面、键鼠捕获、全屏、焦点和速度控制 |
-| `src/InputState.cs` | 键位和组合输出限幅 |
-| `src/VehicleSession.cs` | 协议调度、会话、超时、急停与回包匹配 |
-| `src/Wire.cs` | 18 字节编码、CRC 和流解析 |
-| `src/Transport.cs` | 串口后台连接、纯本地演示传输 |
+| `src/UI/MainForm*.cs` | 按布局、键鼠、连接刷新分开的窗口代码 |
+| `src/UI/GameViewport.cs` | 视窗网格、准星和按键显示 |
+| `src/Input/InputState.cs` | 键位和组合输出限幅 |
+| `src/Communication/VehicleSession.cs` | 协议调度、会话、超时、急停与回包匹配 |
+| `src/Communication/Connection.cs` | 后台线程、UI 心跳和连接退出 |
+| `src/Communication/ITransport.cs` 及各实现 | 串口字节流或纯内存演示 |
+| `src/Protocol/` | 18 字节编码、CRC 和流分帧 |
+| `src/Models/` | 在途请求与 UI 状态快照 |
 | `tests/DesktopTests.cs` | 单元测试、真实 C peer 普通/慢连接及故障回归 |
 
 本次只在电脑上构建、执行真实协议互测并检查演示窗口，没有安装手机、刷写主控或通过键鼠操作实车。完整设备连接、失焦行为、负载和机械方向仍需实际验收。

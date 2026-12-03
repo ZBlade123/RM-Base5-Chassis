@@ -1,4 +1,5 @@
 # 构建中间产物
+build/
 keil-out/
 Objects/
 Listings/
@@ -21,6 +22,7 @@ _tunnel.err
 *.bak
 *.uvguix.*
 *.build_log.htm
+/EventRecorderStub.scvd
 
 # 编辑器与系统
 .vscode/

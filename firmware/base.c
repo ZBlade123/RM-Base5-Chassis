@@ -31,7 +31,7 @@ int base_byte(BaseReader *r, char c) {
     }
     return 0;
 }
-int base_receive(Base *b, const char *f, uint32_t now, char *rep) {
+int base_receive(Base *b, const char f[BASE_FRAME], uint32_t now, char rep[BASE_FRAME]) {
     uint32_t session = 0;
     unsigned i;
     uint8_t seq, dir, crc;

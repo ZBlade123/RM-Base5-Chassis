@@ -16,7 +16,7 @@ try {
     $label=[string]$app.manifest.application.label
     $apkName=$label+'.apk'
     $out=[IO.Directory]::CreateDirectory((Join-Path $root "release/$version")).FullName
-    $names=@($apkName,'Base5-Car-PCB1103.hex','Base5-Car-PCB1103-PWM.hex')
+    $names=@($apkName,'Base5-Car-PCB1103.hex','Base5-Car-PCB1103-PWM.hex','Base5-Car-PCB1103-H1H3.hex')
     foreach($name in $names){Copy-Item -LiteralPath "$root/release/$name" -Destination "$out/$name" -Force}
     $notes=@(Get-ChildItem -LiteralPath "$root/docs" -Filter "*$version*.md" -File)
     if($notes.Count -ne 1){throw "Expected one release note for $version"}

@@ -3,7 +3,10 @@ $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot
 if(!$Compiler){$Compiler=Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'}
 $work=[IO.Directory]::CreateDirectory((Join-Path ([IO.Path]::GetTempPath()) ('rm-desktop-test-'+[guid]::NewGuid()))).FullName
-$src=@(Get-ChildItem -LiteralPath "$root/src" -Filter '*.cs' -File | Where-Object Name -notin @('Program.cs','MainForm.cs') | ForEach-Object FullName)
+# Protocol/session tests need only these pure modules, never WinForms or the UI.
+$src=@(foreach($module in @('Communication','Input','Models','Protocol')){
+    Get-ChildItem -LiteralPath (Join-Path "$root/src" $module) -Filter '*.cs' -File | Sort-Object FullName | ForEach-Object FullName
+})
 & $Compiler /nologo /utf8output /target:exe ("/out:"+(Join-Path $work 'tests.exe')) /r:System.dll /r:System.Core.dll @src (Join-Path $PSScriptRoot 'DesktopTests.cs')
 if($LASTEXITCODE){throw 'Desktop test build failed'}
 $repo=Split-Path $root

@@ -187,7 +187,9 @@ public final class Desk extends Activity implements Link.Sink {
             if(link!=src||revision!=src.stopRevision()||pending!=src.stopPending())return;
             if(stopPending&&!pending){yaw=src.aimYaw();pitch=src.aimPitch();paintAngles();}
             verified=ok;armed=a&&!pending;stopPending=pending;
-            if(armed)arming=false;
+            if(armed||!ok)arming=false;
+            if(!ok){stick.center();gimbal.cancelGesture();}
+            if(ok&&!armed){yaw=src.aimYaw();pitch=src.aimPitch();paintAngles();}
             if(!armed)stick.center();
             status.setText(message.replace("\n","　"));render();
         });

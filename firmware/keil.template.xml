@@ -18,6 +18,7 @@
     </TargetOption>
     <Groups><Group><GroupName>Base only</GroupName><Files>
       <File><FileName>startup.s</FileName><FileType>2</FileType><FilePath>.\firmware\startup.s</FilePath></File>
+      <File><FileName>app.c</FileName><FileType>1</FileType><FilePath>.\firmware\app.c</FilePath></File>
       <File><FileName>board-pb10.c</FileName><FileType>1</FileType><FilePath>.\firmware\board-pb10.c</FilePath></File>
       <File><FileName>base.c</FileName><FileType>1</FileType><FilePath>.\firmware\base.c</FilePath></File>
     </Files></Group><Group><GroupName>Car layer</GroupName><Files><File><FileName>car.c</FileName><FileType>1</FileType><FilePath>.\firmware\car.c</FilePath></File><File><FileName>gimbal.c</FileName><FileType>1</FileType><FilePath>.\firmware\gimbal.c</FilePath></File><File><FileName>shooter.c</FileName><FileType>1</FileType><FilePath>.\firmware\shooter.c</FilePath></File><File><FileName>carhw.c</FileName><FileType>1</FileType><FilePath>.\firmware\carhw.c</FilePath></File></Files></Group></Groups>

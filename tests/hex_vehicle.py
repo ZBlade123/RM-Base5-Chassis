@@ -37,7 +37,44 @@ def verify(path, mode):
     cpu.reg_write(UC_ARM_REG_SP, sp)
     rx, tx = collections.deque(), bytearray()
     bus_bytes = bytearray()
+    bus_streams = [bytearray(), bytearray()]
+    dma_fault = [False]
+    gpio_b_levels = [0]
+
+    def word(address):
+        return struct.unpack('<I', cpu.mem_read(address, 4))[0]
+
+    def complete_bus_dma(uc):
+        # Model the peripheral transfer from the firmware's actual SRAM words.
+        # This checks routing/framing, not analog levels or cycle-accurate timing.
+        assert word(0x40020030) & 1
+        assert word(0x40020034) == 151
+        assert word(0x40020038) == 0x40010C10
+        assert word(0x40000428) == 0 and word(0x4000042C) == 68
+        assert word(0x40010C00) & 255 == 0x77
+        if dma_fault[0]:
+            uc.mem_write(0x40020000, struct.pack('<I', 1 << 11))
+            return
+        words = struct.unpack('<151I', uc.mem_read(word(0x4002003C), 151*4))
+        assert words[-1] == 3
+        assert all(not (w & ~0x00030003) for w in words)
+        for pin in range(2):
+            if words[0] & (1 << pin):
+                assert all(w & (1 << pin) for w in words)
+                continue
+            for byte in range(15):
+                bits = words[byte*10:byte*10+10]
+                if bits[0] & (1 << pin):
+                    assert all(w & (1 << pin) for w in words[byte*10:])
+                    break
+                assert bits[0] & (1 << (pin+16)) and bits[9] & (1 << pin)
+                bus_streams[pin].append(sum((1 << bit) for bit in range(8) if bits[bit+1] & (1 << pin)))
+        uc.mem_write(0x40020034, struct.pack('<I', 0))
+        uc.mem_write(0x40020000, struct.pack('<I', 1 << 9))
+        gpio_b_levels[0] |= 3  # final DMA word releases both bus lines
     trigger = [False]
+    booting = [True]
+    boot_power = []
 
     def read(uc, access, address, size, value, data):
         if address == uart:
@@ -53,20 +90,43 @@ def verify(path, mode):
         elif address == bus + 4:
             bus_bytes.append(value & 255)
         elif address == 0x40010C10:
+            gpio_b_levels[0] = (gpio_b_levels[0] | (value & 65535)) & ~(value >> 16)
             if value & (1 << 14): trigger[0] = True
             if value & (1 << 30): trigger[0] = False
+            if booting[0] and value & (1 << 14): boot_power.append(('trigger', value))
+        elif address == 0x40020004:
+            uc.mem_write(0x40020000, struct.pack('<I', word(0x40020000) & ~value))
+        elif mode == 2 and address == 0x40000400 and value & 1 and word(0x4000040C) & (1 << 8):
+            complete_bus_dma(uc)
+        if booting[0] and address in (0x40000034, 0x40000038, 0x4000003C, 0x40000040) and value:
+            boot_power.append(('wheel', address, value))
 
     cpu.hook_add(UC_HOOK_MEM_READ, read, begin=0x40000000, end=0x40021FFF)
     cpu.hook_add(UC_HOOK_MEM_WRITE, write, begin=0x40000000, end=0x40021FFF)
     cpu.emu_start(pc, 0, count=18000)
+    booting[0] = False
+    assert not boot_power, ('unexpected boot motor/trigger output', boot_power)
+    assert not trigger[0]
+    assert all(struct.unpack('<I', cpu.mem_read(0x40000034+i*4, 4))[0] == 0 for i in range(4))
+    if mode == 2:
+        h1h3 = word(0x40010C00) & 255 == 0x77
+        if h1h3:
+            assert all(b'#255P1500T0200!' in stream for stream in bus_streams)
+            assert word(bus+0x0C) == 0
+        else:
+            assert b'#001P1500T0200!' in bus_bytes and b'#002P1500T0200!' in bus_bytes
+    else:
+        assert struct.unpack('<I', cpu.mem_read(0x40012C34, 4))[0] == 1500
+        assert struct.unpack('<I', cpu.mem_read(0x4000043C, 4))[0] == 1500
     tick_handler = struct.unpack_from("<I", image, 60)[0] & ~1
     instructions=list(Cs(CS_ARCH_ARM, CS_MODE_THUMB).disasm(image[tick_handler-flash:tick_handler-flash+10], tick_handler))
     first=instructions[0]
     assert first.mnemonic == "ldr" and "[pc, #" in first.op_str
     literal = ((tick_handler + 4) & ~3) + int(first.op_str.split("#")[1].split("]")[0], 0)
     tick_address = struct.unpack_from("<I", image, literal-flash)[0]
-    # ARMCC can address ms relative to a shared static-data base, not directly.
-    access=re.search(r'\[r0(?:, #(0x[0-9a-f]+|[0-9]+))?\]',instructions[1].op_str)
+    # Both compilers load a static-data pointer; GCC may use r2 instead of r0.
+    base_register = first.op_str.split(',', 1)[0]
+    access=re.search(r'\['+re.escape(base_register)+r'(?:, #(0x[0-9a-f]+|[0-9]+))?\]',instructions[1].op_str)
     assert instructions[1].mnemonic=='ldr' and access
     tick_address+=int(access.group(1),0) if access.group(1) else 0
     assert 0x20000000 <= tick_address < 0x20005000
@@ -86,11 +146,16 @@ def verify(path, mode):
 
     exchange(1, 'H', 0, 'L', 0)
     exchange(2, 'Q', 8, 'c', 0x130 | mode)
+    exchange(3, 'Q', 9, 'q', 1 if mode==2 and h1h3 else 2 if mode==2 else 3)
     for i in range(1, 46): exchange(i*90, 'M', i << 4, 'L', i << 4)
     exchange(4051, 'Y', 1200, 'y', 1200)
     exchange(4052, 'P', 1100, 'p', 1100)
     step(4075)
-    if mode == 2: assert b'#001P' in bus_bytes and b'#002P' in bus_bytes
+    if mode == 2:
+        if h1h3:
+            assert all(b'#255P1544T0200!' in stream for stream in bus_streams)
+        else:
+            assert b'#001P' in bus_bytes and b'#002P' in bus_bytes
     exchange(4080, 'A', 46 << 4, 'R', 46 << 4)
     exchange(4081, 'F', 1, 'f', 1)
     step(4082)
@@ -113,10 +178,38 @@ def verify(path, mode):
     step(4267)
     assert all(struct.unpack('<I',cpu.mem_read(0x40000034+j*4,4))[0]==0 for j in range(4))
     exchange(4270,'S',49<<4,'L',49<<4)
-    print(f'PASS: {path.name}: ARM image, 45 keep-alives, gimbal/trigger/stop, joystick PWM 0-100%, rotation/release')
+    # Drop the link while driving with a trigger active; the actual ARM image
+    # must clear both outputs and require a fresh session after 350 ms.
+    exchange(4280,'A',50<<4,'R',50<<4)
+    packed = (62 << 6) | 31
+    exchange(4281,'V',packed,'v',packed)
+    exchange(4282,'F',1,'f',1)
+    step(4283)
+    assert trigger[0]
+    step(4632)
+    assert not trigger[0]
+    assert all(struct.unpack('<I',cpu.mem_read(0x40000034+i*4,4))[0]==0 for i in range(4))
+    exchange(4633,'H',0,'L',0)
+    if mode == 2 and h1h3:
+        # The real ARM application must lock chassis/trigger on a DMA fault.
+        exchange(4634,'A',1<<4,'R',1<<4)
+        exchange(4635,'V',packed,'v',packed)
+        dma_fault[0] = True
+        exchange(4636,'Y',1800,'y',1800)
+        step(4660)
+        step(4661)  # chassis PWM is applied on the existing millisecond grid
+        assert not trigger[0] and word(0x40020030) == 0
+        assert all(word(0x40000034+i*4)==0 for i in range(4))
+        assert gpio_b_levels[0] & 3 == 3
+        dma_fault[0] = False
+        exchange(4662,'H',0,'L',0)
+    wiring = ', H1/H3 independent decoded DMA streams and DMA-fault lock' if mode == 2 and h1h3 else ''
+    print(f'PASS: {path.name}: boot motor/trigger off, servo centering, 45 keep-alives, gimbal/trigger/stop, joystick PWM 0-100%, rotation/release, 350 ms link-loss stop{wiring}')
 
 
 if __name__ == '__main__':
     directory = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parents[1] / 'release'
     verify(directory / 'Base5-Car-PCB1103.hex', 2)
     verify(directory / 'Base5-Car-PCB1103-PWM.hex', 1)
+    if (directory / 'Base5-Car-PCB1103-H1H3.hex').exists():
+        verify(directory / 'Base5-Car-PCB1103-H1H3.hex', 2)

@@ -5,7 +5,9 @@
  * Two-axis gimbal logic. No register access here: pulses go out through
  * gimbal_hw_set(), which carhw.c implements for either wiring style.
  *
- * Angles are tenths of a degree. 0..1800 spans the servo's 500..2500 us range.
+ * Logical angles are tenths of a degree, centered on 900.
+ * Legacy/PWM maps 0..1800 to 500..2500; H1H3 maps to a centered
+ * 180 degree working span of the ZX20S configured in 270 degree mode.
  */
 enum {
     GIMBAL_MIN10 = 0,

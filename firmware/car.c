@@ -147,7 +147,7 @@ int car_route(Base *base, const char frame[BASE_FRAME], uint32_t now, char reply
     /* Invalid requests must not extend the motion watchdog. */
     if (type != 'Y' && type != 'P' && type != 'X' && type != 'F' &&
         type != 'V' && type != 'Z' && type != 'G' && type != 'I' && type != 'Q') return 0;
-    if ((type == 'F' && value > 2u) || (type == 'Q' && value > 8u) ||
+    if ((type == 'F' && value > 2u) || (type == 'Q' && value > 9u) ||
         (type == 'X' && value != 0u) || (type == 'G' && value > 1u)) return 0;
     /* Any authenticated frame counts as a heartbeat: the analog drive streams
        nothing but V/Z, so the chassis watchdog must be fed from here as well. */
@@ -242,6 +242,9 @@ int car_route(Base *base, const char frame[BASE_FRAME], uint32_t now, char reply
         case 8:
             /* Protocol revision 1 + gimbal + finite trigger. Low nibble is wiring mode. */
             reply_with(frame, 'c', (uint16_t)(0x130u | GIMBAL_MODE), reply);
+            return 1;
+        case 9:
+            reply_with(frame, 'q', (uint16_t)(GIMBAL_H1H3 ? 1 : GIMBAL_MODE == 2 ? 2 : 3), reply);
             return 1;
         default:
             reply_with(frame, 'K',

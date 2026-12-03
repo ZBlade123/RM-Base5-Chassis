@@ -1,105 +1,133 @@
-﻿$ErrorActionPreference='Stop'
+$ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot
-$xml=New-Object Xml.XmlDocument
-$xml.Load((Join-Path $PSScriptRoot 'keil.template.xml'))
-$files=$xml.Project.Targets.Target.SelectSingleNode("Groups/Group[1]/Files")
-$pb=$files.SelectSingleNode("File[FileName='board-pb10.c']")
-$options=$xml.CreateElement('FileOption');$options.InnerXml='<CommonProperty><IncludeInBuild>1</IncludeInBuild></CommonProperty>';[void]$pb.AppendChild($options)
-$pa=$pb.CloneNode($true);$pa.FileName='board-pa15.c';$pa.FilePath='.\firmware\board-pa15.c';$pa.FileOption.CommonProperty.IncludeInBuild='0';[void]$files.AppendChild($pa)
-$alt=$xml.Project.Targets.Target.CloneNode($true)
-$alt.TargetName='RR-PA15'
-$alt.TargetOption.TargetCommonOption.OutputDirectory='.\keil-out\PA15\'
-$alt.TargetOption.TargetCommonOption.ListingPath='.\keil-out\PA15\'
-$alt.TargetOption.TargetCommonOption.OutputName='Base5-RR-PA15'
-$alt.SelectSingleNode(".//File[FileName='board-pb10.c']").FileOption.CommonProperty.IncludeInBuild='0'
-$alt.SelectSingleNode(".//File[FileName='board-pa15.c']").FileOption.CommonProperty.IncludeInBuild='1'
-[void]$xml.Project.Targets.AppendChild($alt)
 $settings=New-Object Xml.XmlWriterSettings
 $settings.Encoding=New-Object Text.UTF8Encoding($false)
 $settings.Indent=$true
+
 function Save-ProjectXml($doc,$name){
     $writer=[Xml.XmlWriter]::Create((Join-Path $root $name),$settings)
     try {$doc.Save($writer)} finally {$writer.Dispose()}
 }
-function Set-DapOptions($stem,$names){
-    $path=Join-Path $root ($stem+'.uvoptx'); $opts=New-Object Xml.XmlDocument
-    $defaults=New-Object Xml.XmlDocument; $defaults.Load((Join-Path $PSScriptRoot 'dap.template.xml'))
-    if(Test-Path -LiteralPath $path){$opts.Load($path)}else{$opts.LoadXml($defaults.OuterXml);[void]$opts.DocumentElement.RemoveChild($opts.ProjectOpt.Target)}
-    foreach($n in $names){
-        $node=$opts.SelectSingleNode("/ProjectOpt/Target[TargetName='$n']")
-        if(!$node){$node=$opts.ImportNode($defaults.ProjectOpt.Target,$true); $node.TargetName=$n; [void]$opts.DocumentElement.InsertBefore($node,$opts.SelectSingleNode('/ProjectOpt/Group'))}
-        $o=$node.TargetOption; $o.DebugOpt.uSim='0';$o.DebugOpt.uTrg='1';$o.DebugOpt.nTsel='3';$o.DebugOpt.pMon='BIN\CMSIS_AGDI.dll';$o.OPTTT.RunSim='0';$o.OPTTT.RunTarget='1'
-        $registry=$o.SelectSingleNode('TargetDriverDllRegistry'); if(!$registry){$registry=$opts.CreateElement('TargetDriverDllRegistry');[void]$o.InsertAfter($registry,$o.SelectSingleNode('DebugOpt'))}
-        if(!$registry.SelectSingleNode("SetRegEntry[Key='CMSIS_AGDI']")){$r=$opts.ImportNode($defaults.ProjectOpt.Target.TargetOption.TargetDriverDllRegistry.SetRegEntry,$true);$r.Number=[string](@($registry.SelectNodes('SetRegEntry')).Count);[void]$registry.AppendChild($r)}
-    }
-    Save-ProjectXml $opts ($stem+'.uvoptx')
-}
-# Preserve any other choices already saved by the IDE in the legacy project.
-$legacy=Join-Path $root 'RM-Base-V5.uvprojx'
-if(Test-Path -LiteralPath $legacy){
-    $existing=New-Object Xml.XmlDocument; $existing.Load($legacy)
-    foreach($t in $existing.Project.Targets.Target){$o=$t.TargetOption;$replacement=$existing.ImportNode($xml.Project.Targets.Target[0].TargetOption.DllOption,$true);$old=$o.SelectSingleNode('DllOption');if($old){[void]$o.ReplaceChild($replacement,$old)}else{[void]$o.InsertAfter($replacement,$o.TargetCommonOption)}}
-    Save-ProjectXml $existing 'RM-Base-V5.uvprojx'
-}else{Save-ProjectXml $xml 'RM-Base-V5.uvprojx'}
-Set-DapOptions 'RM-Base-V5' @('RR-PB10','RR-PA15')
 
-$legacyDoc=New-Object Xml.XmlDocument;$legacyDoc.Load($legacy)
-foreach($target in $legacyDoc.Project.Targets.Target){
-    $mode=if($target.TargetName -eq 'RR-PB10'){1}else{2}
-    $target.TargetOption.TargetArmAds.Cads.VariousControls.Define="CAR_EXT=1,GIMBAL_MODE=$mode"
-    $groups=$target.SelectSingleNode('Groups')
-    foreach($unit in 'car','gimbal','shooter','carhw'){
-        if(!$target.SelectSingleNode(".//File[FileName='$unit.c']")){
-            $g=$legacyDoc.CreateElement('Group');$g.InnerXml="<GroupName>Vehicle $unit</GroupName><Files><File><FileName>$unit.c</FileName><FileType>1</FileType><FilePath>.\firmware\$unit.c</FilePath></File></Files>"
-            [void]$groups.AppendChild($g)
+# Existing projects keep IDE, compiler, debugger and download settings.
+# Only add the application source required by the new board/application split.
+function Save-FirmwareProject($defaults,$stem){
+    $path=Join-Path $root ($stem+'.uvprojx')
+    $doc=New-Object Xml.XmlDocument
+    if(Test-Path -LiteralPath $path){$doc.Load($path)}else{$doc.LoadXml($defaults.OuterXml)}
+    $changed=!(Test-Path -LiteralPath $path)
+    foreach($target in $doc.Project.Targets.Target){
+        if($stem -eq 'RM-Base-V5-PCB1103'){
+            if($target.TargetOption.TargetCommonOption.OutputName -ne 'Base5-Car-PCB1103-H1H3'){
+                $target.TargetOption.TargetCommonOption.OutputName='Base5-Car-PCB1103-H1H3'
+                $changed=$true
+            }
+            $controls=$target.TargetOption.TargetArmAds.Cads.VariousControls
+            $defines=[string]$controls.Define
+            if($defines -notmatch '(^|[,;\s])GIMBAL_H1H3=1($|[,;\s])'){
+                $defines=[regex]::Replace($defines,'(^|[,;\s])GIMBAL_H1H3=\d+','$1').Trim(',',';',' ')
+                $controls.Define=$defines+',GIMBAL_H1H3=1'
+                $changed=$true
+            }
+            if(!$target.SelectSingleNode(".//File[FileName='gimbal_bus.c']")){
+                $group=$doc.CreateElement('Group')
+                $group.InnerXml='<GroupName>H1 H3 bus driver</GroupName><Files><File><FileName>gimbal_bus.c</FileName><FileType>1</FileType><FilePath>.\firmware\gimbal_bus.c</FilePath></File><File><FileName>gimbal_bus.h</FileName><FileType>5</FileType><FilePath>.\firmware\gimbal_bus.h</FilePath></File></Files>'
+                [void]$target.Groups.AppendChild($group)
+                $changed=$true
+            }
+        }
+        if(!$target.SelectSingleNode(".//File[FileName='app.c']")){
+            $group=$doc.CreateElement('Group')
+            $group.InnerXml='<GroupName>Application</GroupName><Files><File><FileName>app.c</FileName><FileType>1</FileType><FilePath>.\firmware\app.c</FilePath></File><File><FileName>app.h</FileName><FileType>5</FileType><FilePath>.\firmware\app.h</FilePath></File><File><FileName>board.h</FileName><FileType>5</FileType><FilePath>.\firmware\board.h</FilePath></File></Files>'
+            [void]$target.Groups.AppendChild($group)
+            $changed=$true
         }
     }
-    $target.TargetOption.TargetCommonOption.OutputName="Base5-Car-$($target.TargetName)"
+    if($changed){Save-ProjectXml $doc ($stem+'.uvprojx')}
 }
-Save-ProjectXml $legacyDoc 'RM-Base-V5.uvprojx'
 
-$native=New-Object Xml.XmlDocument;$native.Load((Join-Path $PSScriptRoot 'keil.template.xml'))
-$t=$native.Project.Targets.Target; $t.TargetName='PCB1103';$common=$t.TargetOption.TargetCommonOption
-$common.OutputDirectory='.\keil-out\PCB1103\';$common.ListingPath=$common.OutputDirectory;$common.OutputName='Base5-Car-PCB1103'
-$t.TargetOption.TargetArmAds.Cads.VariousControls.Define='CAR_EXT=1,GIMBAL_MODE=2'
-$f=$t.SelectSingleNode(".//File[FileName='board-pb10.c']");$f.FileName='board-pcb1103.c';$f.FilePath='.\firmware\board-pcb1103.c'
-Save-ProjectXml $native 'RM-Base-V5-PCB1103.uvprojx'
-Set-DapOptions 'RM-Base-V5-PCB1103' @('PCB1103')
-
-$t.TargetName='PCB1103-PWM'
-$common.OutputName='Base5-Car-PCB1103-PWM'
-$t.TargetOption.TargetArmAds.Cads.VariousControls.Define='CAR_EXT=1,GIMBAL_MODE=1'
-Save-ProjectXml $native 'RM-Base-V5-PCB1103-PWM.uvprojx'
-Set-DapOptions 'RM-Base-V5-PCB1103-PWM' @('PCB1103-PWM')
-
-# Diagnostic images ship as their own one-target projects: a single target keeps
-# Keil from merging every file group, and Download then flashes exactly that image.
-function New-DiagProject($targetName,$output,$files){
+function Ensure-DapOptions($stem,$names){
+    $path=Join-Path $root ($stem+'.uvoptx')
+    if(Test-Path -LiteralPath $path){return}
     $doc=New-Object Xml.XmlDocument
-    $doc.Load((Join-Path $root 'firmware\keil.template.xml'))
-    $t=$doc.SelectSingleNode('/Project/Targets/Target')
-    $t.TargetName=$targetName
-    $opt=$t.TargetOption.TargetCommonOption
-    $opt.OutputDirectory=".\keil-out\$targetName\"
-    $opt.ListingPath=$opt.OutputDirectory
-    $opt.OutputName=$output
-    $groups=$t.SelectSingleNode('Groups')
-    while($groups.HasChildNodes){[void]$groups.RemoveChild($groups.FirstChild)}
-    $g=$doc.CreateElement('Group')
-    $gn=$doc.CreateElement('GroupName'); $gn.InnerText="$targetName image"; [void]$g.AppendChild($gn)
-    $fs=$doc.CreateElement('Files')
-    foreach($f in $files){
-        $node=$doc.CreateElement('File')
-        $a=$doc.CreateElement('FileName'); $a.InnerText=$f[0]; [void]$node.AppendChild($a)
-        $b=$doc.CreateElement('FileType'); $b.InnerText=$f[2]; [void]$node.AppendChild($b)
-        $d=$doc.CreateElement('FilePath'); $d.InnerText=$f[1]; [void]$node.AppendChild($d)
-        [void]$fs.AppendChild($node)
+    $doc.Load((Join-Path $PSScriptRoot 'dap.template.xml'))
+    $original=$doc.ProjectOpt.Target.CloneNode($true)
+    [void]$doc.DocumentElement.RemoveChild($doc.ProjectOpt.Target)
+    foreach($name in $names){
+        $node=$original.CloneNode($true)
+        $node.TargetName=$name
+        [void]$doc.DocumentElement.InsertBefore($node,$doc.SelectSingleNode('/ProjectOpt/Group'))
     }
-    [void]$g.AppendChild($fs)
-    [void]$groups.AppendChild($g)
-    Save-ProjectXml $doc "RM-Base-$targetName.uvprojx"
+    Save-ProjectXml $doc ($stem+'.uvoptx')
 }
-New-DiagProject 'Echo' 'Base5-Echo' @(@('startup.s','.\firmware\startup.s','2'),@('board-echo.c','.\firmware\board-echo.c','1'))
-Set-DapOptions 'RM-Base-Echo' @('Echo')
-New-DiagProject 'LinkCheck' 'PCB1103-LinkCheck' @(@('startup.s','.\firmware\startup.s','2'),@('diag.c','.\bluetooth-check\firmware\diag.c','1'),@('main.c','.\bluetooth-check\firmware\main.c','1'))
-Set-DapOptions 'RM-Base-LinkCheck' @('LinkCheck')
+
+function New-Profile($name,$output,$board,$mode,$folder){
+    $doc=New-Object Xml.XmlDocument
+    $doc.Load((Join-Path $PSScriptRoot 'keil.template.xml'))
+    $target=$doc.Project.Targets.Target
+    $target.TargetName=$name
+    $common=$target.TargetOption.TargetCommonOption
+    $common.OutputDirectory=".\keil-out\$folder\"
+    $common.ListingPath=$common.OutputDirectory
+    $common.OutputName=$output
+    $target.TargetOption.TargetArmAds.Cads.VariousControls.Define="CAR_EXT=1,GIMBAL_MODE=$mode"
+    $file=$target.SelectSingleNode(".//File[FileName='board-pb10.c']")
+    $file.FileName=$board
+    $file.FilePath=".\firmware\$board"
+    return ,$doc
+}
+
+$legacy=New-Profile 'RR-PB10' 'Base5-Car-RR-PB10' 'board-pb10.c' 1 'PB10'
+$pa=New-Profile 'RR-PA15' 'Base5-Car-RR-PA15' 'board-pa15.c' 2 'PA15'
+[void]$legacy.Project.Targets.AppendChild($legacy.ImportNode($pa.Project.Targets.Target,$true))
+# Keil merges file lists across targets. Explicit exclusions prevent both
+# board wrappers from being linked into a fresh legacy target at once.
+foreach($target in $legacy.Project.Targets.Target){
+    $selected=if($target.TargetName -eq 'RR-PB10'){'board-pb10.c'}else{'board-pa15.c'}
+    $files=$target.SelectSingleNode(".//File[FileName='$selected']/..")
+    foreach($board in 'board-pb10.c','board-pa15.c'){
+        $file=$files.SelectSingleNode("File[FileName='$board']")
+        if(!$file){
+            $file=$legacy.CreateElement('File')
+            $file.InnerXml="<FileName>$board</FileName><FileType>1</FileType><FilePath>.\firmware\$board</FilePath>"
+            [void]$files.AppendChild($file)
+        }
+        $include=if($board -eq $selected){1}else{0}
+        $option=$legacy.CreateElement('FileOption')
+        $option.InnerXml="<CommonProperty><IncludeInBuild>$include</IncludeInBuild></CommonProperty>"
+        [void]$file.AppendChild($option)
+    }
+}
+Save-FirmwareProject $legacy 'RM-Base-V5'
+Ensure-DapOptions 'RM-Base-V5' @('RR-PB10','RR-PA15')
+
+$bus=New-Profile 'PCB1103' 'Base5-Car-PCB1103' 'board-pcb1103.c' 2 'PCB1103'
+Save-FirmwareProject $bus 'RM-Base-V5-PCB1103'
+Ensure-DapOptions 'RM-Base-V5-PCB1103' @('PCB1103')
+$pwm=New-Profile 'PCB1103-PWM' 'Base5-Car-PCB1103-PWM' 'board-pcb1103.c' 1 'PCB1103'
+Save-FirmwareProject $pwm 'RM-Base-V5-PCB1103-PWM'
+Ensure-DapOptions 'RM-Base-V5-PCB1103-PWM' @('PCB1103-PWM')
+
+# Diagnostic projects have their own main and must not link app.c.
+function Ensure-DiagProject($name,$output,$files){
+    $stem="RM-Base-$name"
+    if(!(Test-Path -LiteralPath (Join-Path $root ($stem+'.uvprojx')))){
+        $doc=New-Profile $name $output 'board-pb10.c' 2 $name
+        $target=$doc.Project.Targets.Target
+        $target.TargetOption.TargetArmAds.Cads.VariousControls.Define=''
+        $groups=$target.Groups
+        $groups.RemoveAll()
+        $group=$doc.CreateElement('Group')
+        $group.InnerXml="<GroupName>$name image</GroupName><Files />"
+        foreach($file in $files){
+            $node=$doc.CreateElement('File')
+            $node.InnerXml="<FileName>$($file[0])</FileName><FileType>$($file[2])</FileType><FilePath>$($file[1])</FilePath>"
+            [void]$group.SelectSingleNode('Files').AppendChild($node)
+        }
+        [void]$groups.AppendChild($group)
+        Save-ProjectXml $doc ($stem+'.uvprojx')
+    }
+    Ensure-DapOptions $stem @($name)
+}
+Ensure-DiagProject 'Echo' 'Base5-Echo' @(@('startup.s','.\firmware\startup.s','2'),@('board-echo.c','.\firmware\board-echo.c','1'))
+Ensure-DiagProject 'LinkCheck' 'PCB1103-LinkCheck' @(@('startup.s','.\firmware\startup.s','2'),@('diag.c','.\bluetooth-check\firmware\diag.c','1'),@('main.c','.\bluetooth-check\firmware\main.c','1'))

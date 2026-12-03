@@ -4,17 +4,22 @@ STM32F103C8T6 四轮麦克纳姆底盘与 Android 蓝牙遥控工程，包含双
 
 **当前入口：** [手机版 8.1](release/8.1/) · [电脑版 8.1](desktop/README.md) · [快速开始](docs/getting-started.md) · [接线](docs/hardware.md) · [开发与测试](docs/development.md) · [完整文档](docs/README.md)
 
+**想查看代码：** 从 [代码导读](代码导读.md) 按功能查找；[烧录固件](firmware/README.md) 已分开主循环、硬件驱动、底盘、云台和发射模块，电脑版也已拆成 [五个职责模块](desktop/src/README.md)。
+
 ## 先下载什么
 
 | 文件 | 用途 |
 | --- | --- |
 | [RM控制手机版.apk](release/8.1/RM控制手机版.apk) | Android 6.0 及以上，横屏摇杆、滑动云台、模式切换、按钮触发、0–100% 输出上限 |
 | [RM控制电脑版.exe](desktop/release/8.1/RM控制电脑版.exe) | Windows 10/11 + .NET Framework 4.8，WASD/QE、鼠标云台、左键触发、滚轮调速 |
-| [Base5-Car-PCB1103.hex](release/8.1/Base5-Car-PCB1103.hex) | **PCB1103 + 总线舵机**，默认选这一份 |
-| [Base5-Car-PCB1103-PWM.hex](release/8.1/Base5-Car-PCB1103-PWM.hex) | **PCB1103 + 普通三线 PWM 舵机**，与上一份二选一 |
+| [Base5-Car-PCB1103-H1H3.hex](release/8.1/Base5-Car-PCB1103-H1H3.hex) | **PCB1103 + ZX20S总线舵机**，底部左右轴H1，上部俯仰轴H3，两颗无须改ID |
+| [Base5-Car-PCB1103.hex](release/8.1/Base5-Car-PCB1103.hex) | 保留的 **H4/PB10总线舵机**版本，使用ID 1/2 |
+| [Base5-Car-PCB1103-PWM.hex](release/8.1/Base5-Car-PCB1103-PWM.hex) | **PCB1103 + 普通三线PWM舵机**，按舵机类型与接法选择 |
 | [manifest.json](release/8.1/manifest.json) | 版本、文件大小及 SHA-256，用于核对下载文件 |
 
-8.1 APK 与车载版 8.0 固件兼容；已烧好 8.0 车载固件，只需覆盖安装 APK。不要把当前 App 与纯底盘、自检或回显固件混用。当前 App 包名为 `org.rmbase.standalone`，版本 8.1 / 构建号 12，桌面名称 **RM控制手机版**。
+当前 App 包名为 `org.rmbase.standalone`，版本 **8.1 / 构建号 14**，桌面名称 **RM控制手机版**；电脑版文件版本 **8.1.0.1**。旧车载版 8.0 协议仍兼容，准确回读舵机接法需要新版配套 HEX。不要把当前 App 与纯底盘、自检或回显固件混用。
+
+**这版修了什么：** 手机摇杆增加正方向吸附；两端短暂失去应答后清除旧操作、重新握手并保持锁定，不自动恢复行驶；新增舵机接法回读。H1/H3 总线舵机必须选无 `PWM` 后缀的 H1H3 专用 HEX，PWM 版的 H3 不输出。
 
 电脑版与手机版共用同一套主控固件。Windows 端先配对小车、选蓝牙出站 COM，再进入键鼠操控；也可勾选“本地演示”练习，不连接硬件。操作和隐私说明见 [电脑版指南](desktop/README.md)。同一模块不要同时连接手机和电脑。
 
@@ -33,13 +38,15 @@ STM32F103C8T6 四轮麦克纳姆底盘与 Android 蓝牙遥控工程，包含双
 android/             当前 Android App 源码及打包脚本
 desktop/             Windows 电脑版源码、测试、构建与版本化 EXE
 firmware/            当前底盘、云台、机构、板级驱动和 Keil 工程生成器
+cmake/               ARM GCC 交叉编译配置；根目录 Makefile / CMakeLists.txt 为构建入口
+openocd/             CMSIS-DAP v2 配置与只读四轮寄存器检查
 tests/               C/Java 互通、时序、寄存器、摇杆与 ARM 镜像仿真
   stubs/             主机测试用 Android 接口替身，不进入 APK
 tools/               构建入口、工具路径发现、串口发帧工具
 docs/                当前用户与开发文档
   archive/           旧版说明与实现记录，不能作为当前接线依据
 release/
-  8.1/               当前可安装 APK、两种 HEX、使用说明与哈希清单
+  8.1/               当前可安装APK、三种接法HEX、使用说明与哈希清单
 bluetooth-check/     独立蓝牙诊断程序及配套 APK/HEX
 archive/
   chassis-5.2/       原始 5.1/5.2 纯底盘源码、发布文件和回归
@@ -53,7 +60,8 @@ RM-Base-*.uvprojx    Keil 入口；本板通常打开 PCB1103 或 PCB1103-PWM
 
 | 想了解什么 | 从这里开始 |
 | --- | --- |
-| 主控如何启动、收发与输出 | [firmware/board.c](firmware/board.c) |
+| 主控如何启动、收发与调度 | [firmware/app.c](firmware/app.c) |
+| 硬件初始化、电机 PWM 与 UART | [firmware/board.c](firmware/board.c) |
 | 会话、序号、CRC、底盘混控 | [firmware/base.c](firmware/base.c) |
 | 云台、机构、功能核验的路由 | [firmware/car.c](firmware/car.c) |
 | 舵机驱动和双模式引脚 | [firmware/carhw.c](firmware/carhw.c)、[gimbal.c](firmware/gimbal.c) |
@@ -66,8 +74,9 @@ RM-Base-*.uvprojx    Keil 入口；本板通常打开 PCB1103 或 PCB1103-PWM
 flowchart LR
     UI[Android 摇杆与按钮] --> Link[单个在途请求]
     Link <-->|经典蓝牙 SPP / 18 字节帧| Board[USART1 / board.c]
-    Board --> Base[底盘状态与混控]
-    Board --> Car[云台及机构状态机]
+    Board --> App[主循环 app.c]
+    App --> Base[底盘状态与混控]
+    App --> Car[云台及机构状态机]
     Base --> Wheels[四路 PWM]
     Car --> Servos[双轴舵机]
     Car --> Trigger[有限次输出]
@@ -89,6 +98,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File desktop/build.ps1
 ```
 
 用 Keil 时先选择正确目标，再 Build；构建输出放在 `keil-out/`，本目录不随仓库提供。当前板默认打开 [RM-Base-V5-PCB1103.uvprojx](RM-Base-V5-PCB1103.uvprojx)；PWM 舵机使用 [PWM 工程](RM-Base-V5-PCB1103-PWM.uvprojx)。其他板型见硬件文档。
+
+也支持 **Makefile + CMake + ARM GCC**：工具加入 PATH 后运行 `make`，三个版本的 ELF/MAP/HEX 生成到 `build/arm-gcc/`，不覆盖正式发布文件。`make inspect` 通过 OpenOCD 只读启动向量、四轮 PWM 和方向寄存器，不复位或烧录。详细命令见 [固件导读](firmware/README.md)。
 
 ## 验证边界
 

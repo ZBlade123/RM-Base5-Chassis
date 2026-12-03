@@ -11,12 +11,10 @@ static volatile uint32_t *fake_register(uint32_t addr){
     assert(0);return 0;
 }
 #define REG(a) (*fake_register(a))
-#define main board_main_not_executed
 #include "../firmware/board.c"
-#undef main
 static unsigned nibble(uint32_t port,int pinno){return (REG(port+4*(pinno/8))>>(4*(pinno%8)))&15u;}
 int main(void){
-    unsigned i; REG(PA)=REG(PA+4)=REG(PB)=REG(PB+4)=0x44444444u; init();
+    unsigned i; REG(PA)=REG(PA+4)=REG(PB)=REG(PB+4)=0x44444444u; board_init();
 #if RR_ALT == 2
     /* U11-A, U11-B, U12-A, U12-B, joined by symbol pin numbers to PCB PAD_NET. */
     const Motor actual[4]={{PA,PA,5,4,1,1},{PA,PA,6,7,2,-1},{PB,PB,15,5,0,-1},{PB,PB,12,13,3,1}};

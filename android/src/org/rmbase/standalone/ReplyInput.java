@@ -9,7 +9,7 @@ import java.util.concurrent.TimeUnit;
 final class ReplyInput implements Runnable {
     private final InputStream input;
     private final Wire.Reader parser = new Wire.Reader();
-    private final int session;
+    private int session;
     private int sequence, direction;
     private boolean armed, expecting, matched, canceled;
     private boolean ext;
@@ -25,6 +25,11 @@ final class ReplyInput implements Runnable {
     ReplyInput(InputStream input, int session) {
         this.input = input;
         this.session = session;
+    }
+
+    synchronized void session(int next) {
+        session=next;
+        expecting=matched=false;
     }
 
     synchronized void expect(int sequence, int direction, boolean armed) {

@@ -36,7 +36,7 @@ def check_hex(path):
 
 def check():
     files = [p for p in public_files() if p.is_file()]
-    errors, links, manifests, hexes, projects = [], 0, 0, 0, 0
+    errors, links, manifests, hexes, projects, csharp_projects = [], 0, 0, 0, 0, 0
     forbidden = {".jks", ".keystore", ".p12", ".pfx", ".pass", ".pem", ".key", ".axf", ".o", ".log"}
     secret = re.compile(r"gh[pousr]_[A-Za-z0-9_]{30,}|github_pat_[A-Za-z0-9_]{40,}|-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----")
     personal_path = re.compile(r"[A-Za-z]:[/\\]+Users[/\\]+(?!Public\b|Default\b)[^/\\\s\"<>]+", re.IGNORECASE)
@@ -87,6 +87,14 @@ def check():
                     if not source.is_file():
                         raise ValueError(f"Keil source missing: {element.text}")
                 projects += 1
+            if path.suffix == ".csproj":
+                xml = ET.parse(path)
+                ns = {"msb": "http://schemas.microsoft.com/developer/msbuild/2003"}
+                for element in xml.findall(".//msb:Compile", ns):
+                    source = path.parent / element.attrib["Include"].replace("\\", "/")
+                    if not source.is_file():
+                        raise ValueError(f"C# project source missing: {element.attrib['Include']}")
+                csharp_projects += 1
         except (ValueError, OSError, UnicodeError, KeyError, ET.ParseError) as exc:
             errors.append(f"{rel}: {exc}")
     app = ET.parse(ROOT / "android/AndroidManifest.xml").getroot()
@@ -101,7 +109,7 @@ def check():
         for error in errors:
             print("ERROR:", error)
         return 1
-    print(f"PASS: {len(files)} public files; {links} links; {projects} Keil projects; {hexes} HEX files; {manifests} release manifests")
+    print(f"PASS: {len(files)} public files; {links} links; {projects} Keil projects; {csharp_projects} C# projects; {hexes} HEX files; {manifests} release manifests")
     return 0
 
 

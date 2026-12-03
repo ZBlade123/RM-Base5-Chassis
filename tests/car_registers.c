@@ -16,6 +16,22 @@ static volatile uint32_t *fake_register(uint32_t addr) {
     assert(0); return 0;
 }
 #define REG(a) (*fake_register(a))
+#if GIMBAL_H1H3
+static uint32_t fake_ms;
+uint32_t board_millis(void) { return fake_ms; }
+static char queued[2][15];
+static unsigned queue_calls[2], bus_ticks;
+static uint8_t bus_fault;
+void gimbal_bus_init(void) { }
+void gimbal_bus_queue(uint8_t axis, const char *frame, unsigned length) {
+    assert(axis < 2 && length == 15);
+    memcpy(queued[axis],frame,length);
+    ++queue_calls[axis];
+}
+void gimbal_bus_tick(uint32_t now) { assert(now == fake_ms); ++bus_ticks; }
+void gimbal_bus_maintenance(const char *frame, unsigned length) { (void)frame; (void)length; }
+uint8_t gimbal_bus_fault(void) { uint8_t fault=bus_fault; bus_fault=0; return fault; }
+#endif
 #include "../firmware/carhw.c"
 
 static unsigned nibble(uint32_t port, int pin) {
@@ -23,7 +39,7 @@ static unsigned nibble(uint32_t port, int pin) {
 }
 
 int main(void) {
-#if GIMBAL_MODE == 2
+#if GIMBAL_MODE == 2 && !GIMBAL_H1H3
     char buf[16];
 #endif
 
@@ -41,6 +57,22 @@ int main(void) {
     assert(REG(0x40010C00u + 0x10) == (1u << 30));
 
 #if GIMBAL_MODE == 2
+#if GIMBAL_H1H3
+    assert(!(REG(0x40021000u + 0x1C) & (1u << 18))); /* USART3 not used */
+    gimbal_hw_set(0,900,200);
+    assert(queue_calls[0]==1 && !memcmp(queued[0],"#255P1500T0200!",15));
+    assert(queue_calls[1]==0);
+    gimbal_hw_set(1,900,200);
+    assert(queue_calls[1]==1 && !memcmp(queued[1],"#255P1500T0200!",15));
+    /* A physical 270 degree servo uses a centered 180 degree working span. */
+    gimbal_hw_set(0,0,200);
+    assert(!memcmp(queued[0],"#255P0833T0200!",15));
+    gimbal_hw_set(1,1800,200);
+    assert(!memcmp(queued[1],"#255P2166T0200!",15));
+    fake_ms=20; carhw_tick(); assert(bus_ticks==1);
+    bus_fault=1; assert(carhw_fault() && !carhw_fault());
+    puts("PASS: carhw H1 yaw/H3 pitch routing, factory-ID broadcast, centered 270 degree mapping");
+#else
     assert(REG(0x40021000u + 0x1C) & (1u << 18));    /* USART3 clock */
     assert(nibble(0x40010C00u, 10) == 0xF);          /* PB10 AF open drain */
     assert(REG(0x40004800u + 0x08) == 69);           /* 115200 @ 8 MHz */
@@ -65,6 +97,7 @@ int main(void) {
     for (unsigned i=0;i<5;++i) carhw_bus_raw(buf,15);
     assert(carhw_fault() && bus_head==bus_tail);
     printf("PASS: carhw bus mode, USART3 115200 on PB10, frame format, PB14 trigger\n");
+#endif
 #else
     assert(REG(0x40012C00u + 0x28) == 7 && REG(0x40012C00u + 0x2C) == 19999);
     assert(REG(0x40012C00u + 0x18) == 0x68 && REG(0x40012C00u + 0x20) == 0x0001);

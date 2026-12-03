@@ -9,6 +9,8 @@
 | C/Java 离线测试 | GCC（MinGW/TDM-GCC）可在 PATH 找到，JDK 17 |
 | Android APK | JDK 17，Android SDK platform 34，build-tools 34.0.0 |
 | 裸机固件 | Keil ARM Compiler 5 / armasm / armlink / fromelf |
+| GCC 固件构建 | GNU Make、CMake 3.20+、arm-none-eabi-gcc；构建三种 PCB1103 镜像 |
+| 只读实机诊断 | OpenOCD、CMSIS-DAP v2；不会由普通构建自动连接 |
 | Keil 工程 | MDK5、STM32F1xx DFP 2.4.0 及 ARM Compiler 5 |
 | 可选 ARM 镜像仿真 | Python 3.10+ 与 [requirements-arm.txt](../tests/requirements-arm.txt) |
 
@@ -34,11 +36,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tests/check.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File firmware/build.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File android/build.ps1
 
-# 测试 + 两类固件 + 签名 APK + 发布目录
+# 测试 + 三种接法固件 + 签名 APK + 发布目录
 powershell -NoProfile -ExecutionPolicy Bypass -File tools/build-final.ps1
 ```
 
-发布入口根据 AndroidManifest 生成 `release/8.1/`，复制 APK、两份 PCB1103 HEX、使用说明，并生成 SHA-256 清单。顶层 `release/*.apk` 和车载 HEX 是生成副本，Git 忽略。不要手动改 APK 文件名而不更新清单。
+发布入口根据AndroidManifest生成 `release/8.1/`，复制APK、三份PCB1103 HEX（H1H3总线、H4总线、PWM）、使用说明，并生成SHA-256清单。顶层 `release/*.apk` 和车载HEX是生成副本，Git忽略。不要手动改APK文件名而不更新清单。
 
 ## Android 签名
 
@@ -55,9 +57,11 @@ APK 的身份、标签、横屏配置见 [AndroidManifest.xml](../android/Androi
 
 ## 固件
 
-`base.c`、`car.c` 是芯片无关逻辑；`board.c`、`carhw.c` 访问寄存器。构建脚本按板型和 `GIMBAL_MODE` 生成匹配镜像，同时更新根目录 Keil 工程。
+源码阅读与烧录文件见 [固件导读](../firmware/README.md)。`app.c` 是主程序和非阻塞调度；`base.c`、`car.c`、`gimbal.c`、`shooter.c` 是芯片无关逻辑；`board.c`、`carhw.c` 访问寄存器。构建脚本按板型和 `GIMBAL_MODE` 生成匹配镜像，给已有 Keil 驾驶工程补上缺少的 `app.c`，保留已有工程与下载器设置。
 
-Keil 工程的源文件包含在仓库，AXF/对象缓存不包含；第一次必须先 Build。默认 PCB1103 工程输出 `Base5-Car-PCB1103`，PWM 工程输出 `Base5-Car-PCB1103-PWM`，与发布名字一致。所有工具使用启动文件和链接脚本中的 0x08000000 Flash 起点。
+Keil工程的源文件包含在仓库，AXF/对象缓存不包含；第一次必须先Build。默认PCB1103工程输出 `Base5-Car-PCB1103-H1H3`，使用 `GIMBAL_H1H3=1` 并编入 `gimbal_bus.c`；PWM工程输出 `Base5-Car-PCB1103-PWM`。构建脚本另外保留原H4/PB10镜像。所有工具使用启动文件和链接脚本中的0x08000000 Flash起点。
+
+GNU 工具链使用根目录 `Makefile`、`CMakeLists.txt` 和 `cmake/arm-none-eabi.cmake`，启动及内存布局为 `firmware/startup_gcc.s`、`firmware/stm32f103c8.ld`。工具加入 PATH 后运行 `make`；产物在 `build/arm-gcc/`，可执行 `python tests/hex_vehicle.py build/arm-gcc`。运行 `make inspect` 则通过 OpenOCD 读取寄存器，不暂停、复位或刷写设备。详见 [固件构建入口](../firmware/README.md)。
 
 ## 测试怎么读
 
@@ -65,9 +69,12 @@ Keil 工程的源文件包含在仓库，AXF/对象缓存不包含；第一次�
 | --- | --- |
 | Interop / ReplyInputTest | 真实 Java/C 帧互通、CRC、错误会话、分片和 EOF |
 | registers / car_registers | 三种轮位映射、换向、两种舵机、非阻塞总线队列 |
+| gimbal_bus_registers | 从实际DMA字解码H1/H3独立串口、帧顺序、目标合并、引脚隔离与DMA错误/超时 |
+| app_loop | 真实主循环调度、串口错误、回包拥塞、半帧超时、掉线、看门狗与硬件故障 |
+| project-settings | 从空目录生成工程、旧板型驱动互斥、重复生成及迁移保留设置 |
 | car_test / vehicle_regressions | 路由、超时、急停、限位、忙时拒绝、残留运动清零 |
 | MainStopTest / LateAimStopTest | 迟到回包不能伪造急停确认或重放旧云台目标 |
-| VehicleLinkTest | 连续 45 次空闲刷新、操作、错误固件拒绝、丢回包退出 |
+| VehicleLinkTest | 连续空闲刷新、操作、错误固件拒绝、丢回包安全恢复、迟到回包、主控复位、持续故障上限与旧接法查询兼容 |
 | ControlMathTest / AnalogLinkTest | 摇杆、输出上限、保持、松手、速度变化和重解锁 |
 | ContinuousAxisTest | 慢链路下不断变化的运动及云台两轴不互相饿死 |
 | archive/chassis-5.2 | 保留原始纯底盘协议及旧 App 回归 |

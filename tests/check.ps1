@@ -2,6 +2,7 @@ param([string]$Jdk,[string]$Gcc='gcc')
 $ErrorActionPreference='Stop'; $root=Split-Path $PSScriptRoot
 . (Join-Path $root 'tools/BuildPaths.ps1')
 $Jdk=Resolve-BuildJdk $Jdk
+& (Join-Path $PSScriptRoot 'project-settings.ps1')
 & (Join-Path $PSScriptRoot 'check-chassis52.ps1') -Jdk $Jdk -Gcc $Gcc
 $work=[IO.Directory]::CreateDirectory((Join-Path ([IO.Path]::GetTempPath()) ('base5-test-'+[guid]::NewGuid().ToString('N')))).FullName
 $exe=Join-Path $work 'host.exe'
@@ -21,6 +22,13 @@ try {
         if($LASTEXITCODE){throw 'mock register build failed'}
         & $driver; if($LASTEXITCODE){throw 'mock register check failed'}
     }
+    # Real application loop with board IO replaced, chassis and both servo modes.
+    foreach($variant in @(@(0,2),@(1,2),@(1,1))){
+        $loop=Join-Path $work "app-$($variant[0])-$($variant[1]).exe"
+        & $Gcc -std=c99 -Wall -Wextra -Werror "-DCAR_EXT=$($variant[0])" "-DGIMBAL_MODE=$($variant[1])" -I firmware firmware/base.c firmware/car.c firmware/gimbal.c firmware/shooter.c tests/app_loop.c -o $loop
+        if($LASTEXITCODE){throw 'application scheduler build failed'}
+        & $loop; if($LASTEXITCODE){throw 'application scheduler check failed'}
+    }
     # vehicle layer: routing, limits, slew, launcher timing
     $car=Join-Path $work 'car.exe'
     & $Gcc -std=c99 -Wall -Wextra -Werror -I firmware firmware/base.c firmware/car.c firmware/gimbal.c firmware/shooter.c tests/car_test.c -o $car
@@ -30,6 +38,9 @@ try {
     & $Gcc -std=c99 -Wall -Wextra -Werror -I firmware firmware/base.c firmware/car.c firmware/gimbal.c firmware/shooter.c tests/vehicle_regressions.c -o $reg
     if($LASTEXITCODE){throw 'vehicle regressions build failed'}
     & $reg; if($LASTEXITCODE){throw 'vehicle regressions failed'}
+    & $Gcc -std=c99 -Wall -Wextra -Werror -DGIMBAL_MODE=2 -DGIMBAL_H1H3=1 -I firmware firmware/base.c firmware/car.c firmware/gimbal.c firmware/shooter.c tests/vehicle_regressions.c -o $reg
+    if($LASTEXITCODE){throw 'H1 H3 capability regression build failed'}
+    & $reg; if($LASTEXITCODE){throw 'H1 H3 capability regression failed'}
     $peer=Join-Path $work 'vehicle-peer.exe'
     & $Gcc -std=c99 -Wall -Wextra -Werror -I firmware firmware/base.c firmware/car.c firmware/gimbal.c firmware/shooter.c tests/vehicle_peer.c -o $peer
     if($LASTEXITCODE){throw 'vehicle interop build failed'}
@@ -47,6 +58,14 @@ try {
     & "$Jdk/bin/java.exe" -cp $work org.rmbase.standalone.ContinuousAxisTest $peer
     if($LASTEXITCODE){throw 'continuous multi-axis gesture starvation'}
     # vehicle layer hardware edge, both wiring styles
+    $dma=Join-Path $work 'gimbal-bus.exe'
+    & $Gcc -std=c99 -Wall -Wextra -Werror -DGIMBAL_MODE=2 -DGIMBAL_H1H3=1 -I firmware tests/gimbal_bus_registers.c -o $dma
+    if($LASTEXITCODE){throw 'H1 H3 DMA build failed'}
+    & $dma; if($LASTEXITCODE){throw 'H1 H3 DMA serial regression failed'}
+    $routing=Join-Path $work 'carhw-h1h3.exe'
+    & $Gcc -std=c99 -Wall -Wextra -Werror -DGIMBAL_MODE=2 -DGIMBAL_H1H3=1 -I firmware tests/car_registers.c -o $routing
+    if($LASTEXITCODE){throw 'H1 H3 routing build failed'}
+    & $routing; if($LASTEXITCODE){throw 'H1 H3 routing regression failed'}
     foreach($mode in 2,1){
         $hw=Join-Path $work "carhw-$mode.exe"
         & $Gcc -std=c99 -Wall -Wextra -Werror "-DGIMBAL_MODE=$mode" -I firmware tests/car_registers.c -o $hw

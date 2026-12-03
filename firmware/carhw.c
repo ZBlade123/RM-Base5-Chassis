@@ -1,6 +1,10 @@
 /* Register-level hardware edge for the vehicle layer: gimbal + launcher.
    Same style as board.c: no HAL, no CMSIS, 8 MHz internal clock assumed. */
 #include "carhw.h"
+#if GIMBAL_H1H3 && GIMBAL_MODE == 2
+#include "gimbal_bus.h"
+#include "board.h"
+#endif
 
 #ifndef REG
 #define REG(a) (*(volatile uint32_t *)(a))
@@ -14,10 +18,18 @@
 #define U3   0x40004800u
 
 #ifndef CAR_BUS_ID_YAW
+#if GIMBAL_H1H3
+#define CAR_BUS_ID_YAW 255
+#else
 #define CAR_BUS_ID_YAW 1
 #endif
+#endif
 #ifndef CAR_BUS_ID_PITCH
+#if GIMBAL_H1H3
+#define CAR_BUS_ID_PITCH 255
+#else
 #define CAR_BUS_ID_PITCH 2
+#endif
 #endif
 #define CAR_PB14 14u
 #define CAR_PB10 10u
@@ -33,11 +45,17 @@ static uint16_t pulse_of(int16_t deg10) {
     uint32_t span;
     if (deg10 < 0) deg10 = 0;
     if (deg10 > 1800) deg10 = 1800;
-    span = (uint32_t)deg10 * 2000u / 1800u;      /* 0..2000 us above the minimum */
+#if GIMBAL_H1H3 && GIMBAL_MODE == 2
+    /* ZX20S 270 degree mode: logical 90 = physical 135 = P1500.
+       Keep the existing logical +/-90 working span, physical 45..225 degrees. */
+    span = (uint32_t)(deg10 + 450) * 2000u / 2700u;
+#else
+    span = (uint32_t)deg10 * 2000u / 1800u;
+#endif
     return (uint16_t)(CARHW_PULSE_MIN_US + span);
 }
 
-#if GIMBAL_MODE == 2
+#if GIMBAL_MODE == 2 && !GIMBAL_H1H3
 static char bus_queue[64];
 static uint8_t bus_head, bus_tail, bus_failed;
 static void u3_send(const char *s, unsigned n) {
@@ -49,7 +67,9 @@ static void u3_send(const char *s, unsigned n) {
 #endif
 
 void carhw_tick(void) {
-#if GIMBAL_MODE == 2
+#if GIMBAL_MODE == 2 && GIMBAL_H1H3
+    gimbal_bus_tick(board_millis());
+#elif GIMBAL_MODE == 2
     if (bus_tail != bus_head && (REG(U3) & (1u << 7))) {
         REG(U3 + 4) = (uint8_t)bus_queue[bus_tail];
         bus_tail = (uint8_t)((bus_tail + 1u) & 63u);
@@ -57,7 +77,9 @@ void carhw_tick(void) {
 #endif
 }
 uint8_t carhw_fault(void) {
-#if GIMBAL_MODE == 2
+#if GIMBAL_MODE == 2 && GIMBAL_H1H3
+    return gimbal_bus_fault();
+#elif GIMBAL_MODE == 2
     uint8_t fault = bus_failed;
     if (fault) { bus_head = bus_tail = 0; bus_failed = 0; }
     return fault;
@@ -87,7 +109,10 @@ void carhw_bus_frame(char *out, unsigned id, uint16_t us, uint16_t travel) {
 }
 
 void carhw_bus_raw(const char *s, unsigned n) {
-#if GIMBAL_MODE == 2
+#if GIMBAL_MODE == 2 && GIMBAL_H1H3
+    /* Explicit maintenance retains broadcast semantics on both ports. */
+    gimbal_bus_maintenance(s, n);
+#elif GIMBAL_MODE == 2
     u3_send(s, n);
 #else
     (void)s; (void)n;
@@ -95,7 +120,7 @@ void carhw_bus_raw(const char *s, unsigned n) {
 }
 
 void carhw_init(void) {
-#if GIMBAL_MODE == 2
+#if GIMBAL_MODE == 2 && !GIMBAL_H1H3
     bus_head = bus_tail = bus_failed = 0;
 #endif
     REG(RCC + 0x18) |= (1u << 11) | (1u << 2) | (1u << 3);   /* TIM1, IOPA, IOPB */
@@ -103,7 +128,9 @@ void carhw_init(void) {
     level(PB, CAR_PB14, 0);
     mode(PB, CAR_PB14, 2);                                   /* launcher trigger */
 
-#if GIMBAL_MODE == 2
+#if GIMBAL_MODE == 2 && GIMBAL_H1H3
+    gimbal_bus_init();
+#elif GIMBAL_MODE == 2
     REG(RCC + 0x1C) |= (1u << 18);                           /* USART3 */
     level(PB, CAR_PB10, 1);
     mode(PB, CAR_PB10, 0xF);                                 /* single-wire bus: AF open drain */
@@ -134,7 +161,11 @@ void gimbal_hw_set(uint8_t axis, int16_t deg10, uint16_t travel_ms) {
     unsigned id = (axis == GIMBAL_HW_YAW) ? CAR_BUS_ID_YAW : CAR_BUS_ID_PITCH;
     if (travel_ms > 9999u) travel_ms = 9999u;
     carhw_bus_frame(frame, id, us, travel_ms);
+#if GIMBAL_H1H3
+    gimbal_bus_queue(axis, frame, 15);
+#else
     u3_send(frame, 15);
+#endif
 #else
     if (axis == GIMBAL_HW_YAW) REG(TIM1 + 0x34) = us;
     else REG(TIM3 + 0x3C) = us;

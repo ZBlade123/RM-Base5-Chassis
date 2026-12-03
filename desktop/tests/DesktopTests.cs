@@ -37,7 +37,9 @@ namespace RmControl {
         static void Reply(VehicleSession s,Request r,char op,int value,long now){foreach(byte b in Wire.Frame(op,0x12345678,value))s.Feed(b,now);}
         static VehicleSession Handshake(){
             var s=new VehicleSession(0x12345678);s.Beat(0);var h=s.Next(0);Check(h!=null&&h.Op=='H',"hello");Reply(s,h,'L',h.Value,1);
-            var capability=s.Next(2);Check(capability.Op=='Q'&&capability.Value==8,"capability");Reply(s,capability,'c',0x132,3);Check(s.Snapshot().Ready,"ready");return s;
+            var capability=s.Next(2);Check(capability.Op=='Q'&&capability.Value==8,"capability");Reply(s,capability,'c',0x132,3);
+            var wiring=s.Next(4);Check(wiring.Op=='Q'&&wiring.Value==9,"wiring query");Reply(s,wiring,'q',1,4);
+            Check(s.Snapshot().Ready&&s.Snapshot().ServoWiring==1,"H1/H3 wiring confirmed");return s;
         }
         static void StateMachine(){
             var s=Handshake();s.Beat(4);s.Arm();var a=s.Next(5);Check(a.Op=='A',"arm");Reply(s,a,'R',a.Value,6);
@@ -51,7 +53,8 @@ namespace RmControl {
             Check(!s.Snapshot().Armed&&!s.Snapshot().StopPending&&s.Snapshot().Yaw==1200&&s.Snapshot().Pitch==900,"late aim stop reconciliation");
             s.Command('F',1);Check(s.Next(564)==null,"locked fire");
             s.Beat(600);s.Arm();var arm=s.Next(600);Reply(s,arm,'R',arm.Value,601);
-            s.Command('F',1);var fire=s.Next(606);Check(fire.Op=='F',"fire");s.Next(900);Check(s.Snapshot().Ended&&!s.Snapshot().Armed,"no fire retry on timeout");
+            s.Command('F',1);var fire=s.Next(606);Check(fire.Op=='F',"fire");var recovery=s.Next(900);
+            Check(recovery!=null&&recovery.Op=='H'&&!s.Snapshot().Ended&&!s.Snapshot().Armed,"timeout must lock and recover without retrying fire");
             var stall=Handshake();stall.Beat(0);stall.Arm();var ar=stall.Next(10);Reply(stall,ar,'R',ar.Value,11);
             var panic=stall.Next(240);Check(panic.Op=='S'&&!stall.Snapshot().Armed,"UI heartbeat stall");
             var center=Handshake();center.Command('X',0);var home=center.Next(50);Check(home.Op=='X',"home request");
@@ -106,7 +109,9 @@ namespace RmControl {
             using(var f=new Fixture(exe,"drop-fire")){
                 Wait(()=>f.Connection.Session.Snapshot().Ready,2000,"dropfire capability");f.Connection.Session.Arm();
                 Wait(()=>f.Connection.Session.Snapshot().Armed,1500,"dropfire arm");f.Connection.Session.Command('F',1);
-                Wait(()=>f.Connection.Session.Snapshot().Ended,1500,"dropped fire reply should end");Check(f.Peer.Count('F')==1,"fire retransmitted");
+                Wait(()=>f.Peer.Count('H')>=2,1500,"dropped fire reply should re-handshake");
+                Wait(()=>f.Connection.Session.Snapshot().Ready&&!f.Connection.Session.Snapshot().Armed,1500,"trigger recovery not locked");
+                Check(f.Peer.Count('F')==1&&!f.Connection.Session.Snapshot().Ended,"fire retransmitted or link closed");
             }
             using(var f=new Fixture(exe,"base-only")){
                 Wait(()=>f.Connection.Session.Snapshot().Ended,2000,"unsupported firmware not rejected");
@@ -114,6 +119,32 @@ namespace RmControl {
             }
             Console.WriteLine("PASS: real C dropped trigger ACK is not retried; wrong firmware cannot arm");
         }
-        static int Main(string[] args){try{Basic();StateMachine();Demo();if(args.Length>0){RealC(args[0],"normal");RealC(args[0],"slow");FailureC(args[0]);}Console.WriteLine("All desktop tests passed");return 0;}catch(Exception e){Console.Error.WriteLine(e);return 1;}}
+        static void RecoveryC(string exe){foreach(string mode in new[]{"drop-idle-once","drop-vector-once","late-vector-once","reset-vector-once"}){
+            using(var f=new Fixture(exe,mode)){
+                var s=f.Connection.Session;Wait(()=>s.Snapshot().Ready,2000,"initial capability: "+mode);
+                if(mode!="drop-idle-once"){s.Arm();Wait(()=>s.Snapshot().Armed,1500,"initial arm");s.Drive(300,0,0);}
+                Wait(()=>f.Peer.Count('H')>=2,2500,"transient loss did not re-handshake: "+mode);
+                Wait(()=>s.Snapshot().Ready&&!s.Snapshot().Armed,2000,"recovery did not lock");
+                int vectors=f.Peer.Count('V');Thread.Sleep(350);
+                Check(f.Peer.Count('V')==vectors&&!s.Snapshot().Ended,"motion replay or disconnect");
+                s.Arm();Wait(()=>s.Snapshot().Armed,1500,"manual rearm");Thread.Sleep(180);
+                Check(f.Peer.Last('V')==Wire.Stick(0,0),"old keyboard demand resumed");
+            }
+        }Console.WriteLine("PASS: idle/drive ACK loss, late ACK and MCU reset recover locked without motion replay");}
+        static void RecoveryLimitsC(string exe){
+            foreach(string mode in new[]{"silent-after-drive","drop-all-idle"})using(var f=new Fixture(exe,mode)){
+                var s=f.Connection.Session;Wait(()=>s.Snapshot().Ready,2000,"persistent capability");
+                if(mode=="silent-after-drive"){s.Arm();Wait(()=>s.Snapshot().Armed,1500,"arm");s.Drive(300,0,0);}
+                Wait(()=>s.Snapshot().Ended,5500,"persistent failure must end bounded recovery");
+                Check(f.Peer.Count('H')<=4&&f.Peer.Count('V')<=1&&f.Peer.Count('F')==0,"unbounded recovery or movement replay");
+            }
+            using(var f=new Fixture(exe,"old-wiring")){
+                var s=f.Connection.Session;Wait(()=>s.Snapshot().Ready,2000,"legacy optional wiring query");
+                Wait(()=>f.Peer.Count('M')>=5,1500,"legacy idle heartbeat");
+                Check(s.Snapshot().ServoWiring==0&&!s.Snapshot().Ended&&f.Peer.Count('H')==1,"legacy wiring guessed or reconnect loop");
+            }
+            Console.WriteLine("PASS: persistent silence/repeated loss are bounded; legacy wiring query falls back without guessing");
+        }
+        static int Main(string[] args){try{Basic();StateMachine();Demo();if(args.Length>0){RecoveryC(args[0]);RecoveryLimitsC(args[0]);RealC(args[0],"normal");RealC(args[0],"slow");FailureC(args[0]);}Console.WriteLine("All desktop tests passed");return 0;}catch(Exception e){Console.Error.WriteLine(e);return 1;}}
     }
 }

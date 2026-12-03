@@ -11,7 +11,8 @@ public final class AnalogLinkTest {
             VehicleLinkTest.waitFor(()->f.link.vehicleReady(),3000,"handshake");
             f.link.unlock();VehicleLinkTest.waitFor(()->f.armed,2000,"unlock");
             int base=f.count('M');int updates=f.count('V');
-            f.link.vector(300,0,0);
+            int[] straight=ControlMath.drive(.1f,-1,false,30);
+            f.link.vector(straight[0],straight[1],straight[2]);
             VehicleLinkTest.waitFor(()->f.count('V')>=updates+12,3000,"held analog lacks keepalives");
             check(f.count('M')==base,"M overwrote held analog demand");
             check(Wire.valueOf(last(f,'V'))==Wire.stick(300,0),"30% demand");

@@ -11,6 +11,23 @@ public final class ControlMathTest {
         check(right[0]==0&&right[1]==-1000&&right[2]==0,"right strafe");
         int[] turn=ControlMath.drive(1,0,true,40);
         check(turn[0]==0&&turn[1]==0&&turn[2]==-400,"clockwise rotation mode");
+        for(boolean rotate:new boolean[]{false,true})for(int sign:new int[]{-1,1}){
+            int[] nearVertical=ControlMath.drive(.1f,sign,rotate,55);
+            check(nearVertical[0]==-sign*550&&nearVertical[1]==0&&nearVertical[2]==0,"near vertical must not mix strafe or turn");
+            int[] nearHorizontal=ControlMath.drive(sign,.1f,rotate,55);
+            check(nearHorizontal[0]==0&&nearHorizontal[rotate?2:1]==-sign*550&&nearHorizontal[rotate?1:2]==0,"near horizontal stays on its selected axis");
+            int[] inside=ControlMath.drive(.199f,sign,rotate,55);
+            int[] boundary=ControlMath.drive(.2f,sign,rotate,55);
+            int[] outside=ControlMath.drive(.201f,sign,rotate,55);
+            check(inside[rotate?2:1]==0&&boundary[rotate?2:1]==0&&outside[rotate?2:1]!=0,"cardinal cone preserves deliberate mixed input outside boundary");
+            int[] diagonal=ControlMath.drive(sign,sign,rotate,100);
+            check(diagonal[0]==-sign*500&&diagonal[rotate?2:1]==-sign*500,"explicit diagonal unchanged");
+        }
+        int[] partial=ControlMath.drive(.05f,-.5f,false,55);
+        int partialExpected=(int)((Math.hypot(.05f,-.5f)-.08)/.92*550);
+        check(partial[0]==partialExpected&&partial[1]==0&&partial[2]==0,"snap keeps original radius and proportional output");
+        int[] release=ControlMath.drive(0,0,false,55);
+        check(release[0]==0&&release[1]==0&&release[2]==0,"release remains stopped");
         for(int speed=0;speed<=100;speed+=5)for(int x=-10;x<=10;x++)for(int y=-10;y<=10;y++){
             int[] v=ControlMath.drive(x/10f,y/10f,x%2==0,speed);
             check(Math.abs(v[0])+Math.abs(v[1])+Math.abs(v[2])<=speed*10,"combined wheel output exceeds speed limit");
@@ -24,6 +41,6 @@ public final class ControlMathTest {
         check(invalid[0]==0&&invalid[1]==0&&invalid[2]==0,"invalid coordinates");
         check(ControlMath.aim(900,0.5f,0,1800)==1800,"yaw right full travel");
         check(ControlMath.aim(900,-1,200,1600)==200,"pitch clamp");
-        System.out.println("PASS: joystick axes, dead zone, rotation, PWM ceiling, zero speed and servo swipe limits");
+        System.out.println("PASS: joystick cardinal snap/boundaries, radial amplitude, diagonals, rotation, PWM ceiling, release and servo swipe limits");
     }
 }

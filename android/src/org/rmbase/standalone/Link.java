@@ -18,11 +18,13 @@ final class Link implements Runnable {
     }
     private final BluetoothDevice device;
     private final Sink sink;
-    private final int session;
+    private int session;
+    private int recoveries;
     private volatile BluetoothSocket socket;
     private volatile ReplyInput incoming;
     private volatile boolean closed;
-    private boolean ready, vehicle, armed, armRequested, stopRequested;
+    private boolean ready, vehicle, armed, armRequested, stopRequested, wiringChecked;
+    private int wiring;
     private int mode, direction, sentDirection, sequence, sent;
     private boolean analog;
     private int motionX,motionY,motionW;
@@ -36,7 +38,7 @@ final class Link implements Runnable {
         int random=new SecureRandom().nextInt(); session=random==0?1:random;
     }
     synchronized void beat() {lastUiBeat=SystemClock.elapsedRealtime();}
-    synchronized void unlock() {if(ready && vehicle && !armed && !stopRequested && direction==0) armRequested=true;}
+    synchronized void unlock() {if(ready && vehicle && wiringChecked && !armed && !stopRequested && direction==0) armRequested=true;}
     synchronized void direction(int n) {
         analog=false;motionX=motionY=motionW=0;
         direction=armed && !stopRequested && n>=0 && n<=6?n:0;
@@ -57,8 +59,10 @@ final class Link implements Runnable {
     }
     synchronized long stopRevision() {return stopRevision;}
     synchronized boolean stopPending() {return stopRequested;}
-    synchronized boolean vehicleReady() {return vehicle;}
+    synchronized boolean vehicleReady() {return vehicle&&wiringChecked;}
     synchronized int servoMode() {return mode;}
+    synchronized int servoWiring() {return wiring;}
+    private String wiringText() {return wiring==1?"H1左右 / H3上下 · 总线":wiring==2?"H4总线 · H3不输出":wiring==3?"PWM · PA8左右 / H1上下 · H3不输出":"旧固件 · 舵机接法未确认";}
     synchronized int aimYaw() {return yaw;}
     synchronized int aimPitch() {return pitch;}
     synchronized void aim(int yaw10,int pitch10) {
@@ -81,8 +85,22 @@ final class Link implements Runnable {
     }
     private String counts() {return "\n手机写入 "+sent+" 帧　手机读到 "+(incoming==null?0:incoming.bytes())+" 字节";}
     private void report(String text) {sink.state(this,text+counts(),ready,armed && !stopRequested);}
+    private synchronized void recover() throws IOException {
+        if(++recoveries>3)throw new IOException("主控连续失去应答，已停发；请检查供电和蓝牙线路");
+        stopRevision++;
+        ready=vehicle=armed=armRequested=stopRequested=false;
+        wiringChecked=false;wiring=0;
+        direction=sentDirection=motionX=motionY=motionW=sequence=0;
+        analog=false;commands.clear();
+        sentVector=Wire.stick(0,0);sentRotation=1000;
+        yaw=sentYaw;pitch=sentPitch;
+        int previous=session;
+        do{session=new SecureRandom().nextInt();}while(session==0||session==previous);
+        incoming.session(session);
+        report("主控应答中断 · 已清除操作，正在重新握手；锁定待确认");
+    }
     private static char reply(char op,int value) {
-        if(op=='Q') return value==8?'c':value==1?'j':value==2?'k':'l';
+        if(op=='Q') return value==8?'c':value==9?'q':value==1?'j':value==2?'k':'l';
         return Character.toLowerCase(op);
     }
     public void run() {
@@ -111,6 +129,7 @@ final class Link implements Runnable {
                     if(!ready)op='H';
                     else if(stopRequested)op='S';
                     else if(!vehicle){op='Q';value=8;ext=true;}
+                    else if(!wiringChecked){op='Q';value=9;ext=true;}
                     else if(armRequested){op='A';armRequested=false;expectArmed=true;}
                     else if((changed&&(release||!lastWasBase||!extras)) || (now-lastBase>=90&&(!lastWasBase||!extras))) {
                         if(analogDrive){
@@ -144,7 +163,8 @@ final class Link implements Runnable {
                     if(op=='H' && ++hellos<3)continue;
                     if(op=='H')throw new IOException(incoming.bytes()==0?"握手超时：手机未读到字节":"收到字节，未匹配本次底盘握手");
                     if(op=='Q' && value==8)throw new IOException("车载功能未确认，请烧录配套 Base5-Car-PCB1103.hex");
-                    throw new IOException("应答超时 · 手机已停发，主控锁定未确认");
+                    if(op=='Q' && value==9){synchronized(this){wiringChecked=true;wiring=0;report("主控已确认 · 停车锁定 · "+wiringText());}continue;}
+                    recover();hellos=0;lastDriveOp=lastAimOp=0;continue;
                 }
                 synchronized(this) {
                     if(ext) {
@@ -152,7 +172,11 @@ final class Link implements Runnable {
                         if(op=='Q' && value==8) {
                             if(got!=0x131 && got!=0x132)throw new IOException("车载固件版本不匹配，请使用配套 HEX");
                             mode=got&15;vehicle=true;
-                            report("主控已确认 · 停车锁定 · "+(mode==2?"总线舵机":"PWM 舵机"));
+                            report("主控已确认 · 停车锁定 · 正在核验舵机接法");
+                        } else if(op=='Q' && value==9){
+                            wiring=got>=1&&got<=3?got:0;wiringChecked=true;
+                            report("主控已确认 · 停车锁定 · "+wiringText());
+                            sink.note(this,wiringText());
                         } else {
                             if(op=='V')sentVector=value;
                             if(op=='Z')sentRotation=value;

@@ -65,24 +65,24 @@ if ($List) {
 
 $session = [uint32]((Get-Random -Minimum 1 -Maximum 2147483647))
 $seq = 0
-$port = $null
+$serialPort = $null
 if (-not $Dry) {
     if (-not $Port) { throw '缺少 -Port（先 -List 看端口；只打印帧请加 -Dry）' }
-    $port = New-Object IO.Ports.SerialPort $Port, $Baud, 'None', 8, 'One'
-    $port.ReadTimeout = $WaitMs
-    $port.Open()
+    $serialPort = New-Object IO.Ports.SerialPort $Port, $Baud, 'None', 8, 'One'
+    $serialPort.ReadTimeout = $WaitMs
+    $serialPort.Open()
 }
 
 function Send([string]$frame, [string]$label) {
     $shown = $frame.TrimEnd("`n")
     "→ $label  [$shown]"
-    if ($Dry -or -not $port) { return }
-    $port.Write($frame)
+    if ($Dry -or -not $serialPort) { return }
+    $serialPort.Write($frame)
     $buf = ''
     $deadline = (Get-Date).AddMilliseconds($WaitMs)
     try {
         while ((Get-Date) -lt $deadline) {
-            $ch = $port.ReadChar()
+            $ch = $serialPort.ReadChar()
             $buf += [char]$ch
             if ($ch -eq 10) { break }
         }
@@ -136,5 +136,5 @@ try {
         Start-Sleep -Milliseconds 40
     }
 } finally {
-    if ($port -and $port.IsOpen) { $port.Close() }
+    if ($serialPort -and $serialPort.IsOpen) { $serialPort.Close() }
 }

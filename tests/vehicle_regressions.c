@@ -24,6 +24,9 @@ int main(void) {
     Base b={0};char f[18],reply[18];int16_t wheels[4];unsigned i;
     car_init();frame(f,'H',0);assert(base_receive(&b,f,0,reply));
     frame(f,'Q',8);assert(car_route(&b,f,1,reply) && reply[3]=='c');
+    frame(f,'Q',9);assert(car_route(&b,f,1,reply) && reply[3]=='q');
+    assert(reply[14]=='0'+(GIMBAL_H1H3?1:GIMBAL_MODE==2?2:3));
+    frame(f,'Q',10);assert(!car_route(&b,f,1,reply));
     frame(f,'A',0x10);assert(base_receive(&b,f,2,reply));
     frame(f,'F',1);assert(car_route(&b,f,3,reply) && reply[14]=='1');
     car_tick(&b,4);assert(level);

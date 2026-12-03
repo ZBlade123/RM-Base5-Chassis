@@ -25,6 +25,9 @@ public final class LateAimStopTest {
             board.write(Wire.message('L',session,0,0));board.flush();
             byte[] c=requests.poll(1,TimeUnit.SECONDS);if(c==null||c[3]!='Q')throw new AssertionError("capability");
             board.write(Wire.ext('c',session,0x132));board.flush();
+            byte[] wiring=requests.poll(1,TimeUnit.SECONDS);
+            if(wiring==null||wiring[3]!='Q'||Wire.valueOf(wiring)!=9)throw new AssertionError("wiring query");
+            board.write(Wire.ext('q',session,1));board.flush();
             long until=System.nanoTime()+TimeUnit.SECONDS.toNanos(1);
             while(!link.vehicleReady()&&System.nanoTime()<until)Thread.sleep(2);
             link.aim(1200,900);

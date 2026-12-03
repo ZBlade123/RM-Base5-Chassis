@@ -9,9 +9,23 @@
   <ItemGroup>
     <Reference Include="System"/><Reference Include="System.Core"/>
     <Reference Include="System.Drawing"/><Reference Include="System.Windows.Forms"/>
-    <Compile Include="src\AssemblyInfo.cs"/><Compile Include="src\Wire.cs"/>
-    <Compile Include="src\InputState.cs"/><Compile Include="src\VehicleSession.cs"/>
-    <Compile Include="src\Transport.cs"/><Compile Include="src\MainForm.cs"/><Compile Include="src\Program.cs"/>
+    <Compile Include="src\AssemblyInfo.cs"/>
+    <Compile Include="src\Program.cs"/>
+    <Compile Include="src\Input\InputState.cs"/>
+    <Compile Include="src\Protocol\Wire.cs"/>
+    <Compile Include="src\Protocol\FrameReader.cs"/>
+    <Compile Include="src\Models\Request.cs"/>
+    <Compile Include="src\Models\SessionSnapshot.cs"/>
+    <Compile Include="src\Communication\ITransport.cs"/>
+    <Compile Include="src\Communication\SerialTransport.cs"/>
+    <Compile Include="src\Communication\DemoTransport.cs"/>
+    <Compile Include="src\Communication\Connection.cs"/>
+    <Compile Include="src\Communication\VehicleSession.cs"/>
+    <Compile Include="src\UI\MainForm.cs"/>
+    <Compile Include="src\UI\MainForm.Layout.cs"/>
+    <Compile Include="src\UI\MainForm.Input.cs"/>
+    <Compile Include="src\UI\MainForm.Connection.cs"/>
+    <Compile Include="src\UI\GameViewport.cs"/>
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets"/>
 </Project>

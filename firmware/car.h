@@ -22,7 +22,8 @@
  *   Z  analog rotation   (value = wz + 1000, so 1000 = no rotation)
  *   G  follow mode       (0 = chassis frame, 1 = drive relative to the gimbal)
  *   Q  query (0 chassis lock, 1 yaw, 2 pitch, 3 shooter,
- *             4 drive vector, 5 rotation, 6 armed+session, 7 follow)
+ *             4 drive vector, 5 rotation, 6 armed+session, 7 follow,
+ *             8 vehicle capability, 9 servo wiring: 1 H1H3, 2 H4, 3 PWM)
  *   I  bus servo id
  *
  * For the new letters the seq+payload nibble carry a 12-bit value (0..4095);
