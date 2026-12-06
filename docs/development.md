@@ -61,6 +61,8 @@ APK 的身份、标签、横屏配置见 [AndroidManifest.xml](../android/Androi
 
 Keil工程的源文件包含在仓库，AXF/对象缓存不包含；第一次必须先Build。默认PCB1103工程输出 `Base5-Car-PCB1103-H1H3`，使用 `GIMBAL_H1H3=1` 并编入 `gimbal_bus.c`；PWM工程输出 `Base5-Car-PCB1103-PWM`。构建脚本另外保留原H4/PB10镜像。所有工具使用启动文件和链接脚本中的0x08000000 Flash起点。
 
+根目录只保留当前 H1/H3 工程，默认运行 `firmware/project.ps1` 不再创建 PWM、旧板、诊断工程或 `.uvoptx`。需要其他板型工程时加 `-AlternativeProfiles`，需要诊断入口时加 `-Diagnostics`，需要默认下载器调试选项时加 `-DebugOptions`；这些可选生成文件不提交。既有历史源码与发布 HEX 保留，工程清理不改变 APK、EXE、HEX 或板上程序。
+
 GNU 工具链使用根目录 `Makefile`、`CMakeLists.txt` 和 `cmake/arm-none-eabi.cmake`，启动及内存布局为 `firmware/startup_gcc.s`、`firmware/stm32f103c8.ld`。工具加入 PATH 后运行 `make`；产物在 `build/arm-gcc/`，可执行 `python tests/hex_vehicle.py build/arm-gcc`。运行 `make inspect` 则通过 OpenOCD 读取寄存器，不暂停、复位或刷写设备。详见 [固件构建入口](../firmware/README.md)。
 
 ## 测试怎么读

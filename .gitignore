@@ -21,6 +21,11 @@ _tunnel.err
 *.iex
 *.bak
 *.uvguix.*
+*.uvoptx
+/RM-Base-Echo.uvprojx
+/RM-Base-LinkCheck.uvprojx
+/RM-Base-V5.uvprojx
+/RM-Base-V5-PCB1103-PWM.uvprojx
 *.build_log.htm
 /EventRecorderStub.scvd
 

@@ -122,7 +122,7 @@ H1H3版的App角度是以逻辑90°为中点的控制坐标，不是舵机轴的
 
 ## 旧板型
 
-根目录 `RM-Base-V5.uvprojx` 保留 RR-PB10、RR-PA15 两目标，仅给相应旧板使用。RR-PB10 的 PB10 被电机占用，所以车载版只配 PWM 舵机；RR-PA15 才可用 PB10 总线。构建后的旧板 HEX 只放 `keil-out/`，不放当前安装包目录。
+旧板 RR-PB10、RR-PA15 的 Keil 工程不再保留在根目录，仅在运行 `firmware/project.ps1 -AlternativeProfiles` 时生成 `RM-Base-V5.uvprojx`。RR-PB10 的 PB10 被电机占用，所以车载版只配 PWM 舵机；RR-PA15 才可用 PB10 总线。构建后的旧板 HEX 只放 `keil-out/`，不放当前安装包目录。
 
 PB15 已是 PCB1103 电机方向脚，不可借给机构的反转输入。当前机构输出只有 PB14 一路。
 

@@ -1,3 +1,4 @@
+param([switch]$AlternativeProfiles,[switch]$Diagnostics,[switch]$DebugOptions)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot
 $settings=New-Object Xml.XmlWriterSettings
@@ -47,6 +48,7 @@ function Save-FirmwareProject($defaults,$stem){
 }
 
 function Ensure-DapOptions($stem,$names){
+    if(!$DebugOptions){return}
     $path=Join-Path $root ($stem+'.uvoptx')
     if(Test-Path -LiteralPath $path){return}
     $doc=New-Object Xml.XmlDocument
@@ -77,6 +79,7 @@ function New-Profile($name,$output,$board,$mode,$folder){
     return ,$doc
 }
 
+if($AlternativeProfiles){
 $legacy=New-Profile 'RR-PB10' 'Base5-Car-RR-PB10' 'board-pb10.c' 1 'PB10'
 $pa=New-Profile 'RR-PA15' 'Base5-Car-RR-PA15' 'board-pa15.c' 2 'PA15'
 [void]$legacy.Project.Targets.AppendChild($legacy.ImportNode($pa.Project.Targets.Target,$true))
@@ -100,13 +103,16 @@ foreach($target in $legacy.Project.Targets.Target){
 }
 Save-FirmwareProject $legacy 'RM-Base-V5'
 Ensure-DapOptions 'RM-Base-V5' @('RR-PB10','RR-PA15')
+}
 
 $bus=New-Profile 'PCB1103' 'Base5-Car-PCB1103' 'board-pcb1103.c' 2 'PCB1103'
 Save-FirmwareProject $bus 'RM-Base-V5-PCB1103'
 Ensure-DapOptions 'RM-Base-V5-PCB1103' @('PCB1103')
+if($AlternativeProfiles){
 $pwm=New-Profile 'PCB1103-PWM' 'Base5-Car-PCB1103-PWM' 'board-pcb1103.c' 1 'PCB1103'
 Save-FirmwareProject $pwm 'RM-Base-V5-PCB1103-PWM'
 Ensure-DapOptions 'RM-Base-V5-PCB1103-PWM' @('PCB1103-PWM')
+}
 
 # Diagnostic projects have their own main and must not link app.c.
 function Ensure-DiagProject($name,$output,$files){
@@ -129,5 +135,7 @@ function Ensure-DiagProject($name,$output,$files){
     }
     Ensure-DapOptions $stem @($name)
 }
-Ensure-DiagProject 'Echo' 'Base5-Echo' @(@('startup.s','.\firmware\startup.s','2'),@('board-echo.c','.\firmware\board-echo.c','1'))
-Ensure-DiagProject 'LinkCheck' 'PCB1103-LinkCheck' @(@('startup.s','.\firmware\startup.s','2'),@('diag.c','.\bluetooth-check\firmware\diag.c','1'),@('main.c','.\bluetooth-check\firmware\main.c','1'))
+if($Diagnostics){
+    Ensure-DiagProject 'Echo' 'Base5-Echo' @(@('startup.s','.\firmware\startup.s','2'),@('board-echo.c','.\firmware\board-echo.c','1'))
+    Ensure-DiagProject 'LinkCheck' 'PCB1103-LinkCheck' @(@('startup.s','.\firmware\startup.s','2'),@('diag.c','.\bluetooth-check\firmware\diag.c','1'),@('main.c','.\bluetooth-check\firmware\main.c','1'))
+}

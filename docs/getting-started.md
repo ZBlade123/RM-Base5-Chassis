@@ -16,7 +16,7 @@
 
 可直接用 CMSIS-DAP / ST-Link 的下载工具写入 HEX，也可用仓库里的 Keil 工程：
 
-1. 总线模式打开根目录 `RM-Base-V5-PCB1103.uvprojx`；PWM 模式打开 `RM-Base-V5-PCB1103-PWM.uvprojx`。
+1. 当前 H1/H3 总线模式打开根目录唯一的 `RM-Base-V5-PCB1103.uvprojx`；PWM 和旧板工程默认不保留，需要时运行 `firmware/project.ps1 -AlternativeProfiles` 生成。
 2. 安装 Keil MDK5、ARM Compiler 5 与 STM32F1xx DFP 设备包。先 **Build**，再 Download。仓库不包含构建缓存。
 3. 下载工具显示校验成功后复位。核心板 `BOOT0` 应为 0，确保从 Flash 启动。
 4. 先保持电机、舵机与机构动力断开，只验证主控与蓝牙供电及连接。

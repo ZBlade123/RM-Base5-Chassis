@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | ZX20S总线舵机，左右H1/PB0、俯仰H3/PB1 | [RM-Base-V5-PCB1103.uvprojx](../RM-Base-V5-PCB1103.uvprojx) | [Base5-Car-PCB1103-H1H3.hex](../release/8.1/Base5-Car-PCB1103-H1H3.hex) |
 | 保留的总线接法，H4/PB10 | 使用构建脚本生成 | [Base5-Car-PCB1103.hex](../release/8.1/Base5-Car-PCB1103.hex) |
-| 三线 PWM，PA8 / PB0 | [RM-Base-V5-PCB1103-PWM.uvprojx](../RM-Base-V5-PCB1103-PWM.uvprojx) | [Base5-Car-PCB1103-PWM.hex](../release/8.1/Base5-Car-PCB1103-PWM.hex) |
+| 三线 PWM，PA8 / PB0 | 使用 `project.ps1 -AlternativeProfiles` 按需生成 | [Base5-Car-PCB1103-PWM.hex](../release/8.1/Base5-Car-PCB1103-PWM.hex) |
 
 三种都是含底盘、舵机云台和有限次发射控制的完整车载程序，与手机版、电脑版8.1共用协议。H1H3版不需要重新安装APK，也不需要改两颗出厂舵机的ID。新版客户端通过可选Q9回读实际接法；旧固件仍可使用，但不提供此接法查询。
 
@@ -76,6 +76,10 @@ make inspect
 `make inspect` 通过 CMSIS-DAP v2 / SWD 100 kHz 读取运行中的主控，显示启动向量、TIM2 和 GPIO；不暂停、不复位、不写电机寄存器。OpenOCD 的 `scripts` 目录需要能被其安装位置或 `OPENOCD_SCRIPTS` 找到。采样只能确认主控端输出，不能测量驱动模块的电源、电流或电机实际转速。三个 GCC HEX 可用下方 `hex_vehicle.py` 对 `build/arm-gcc/` 执行仿真回归，通过后仍需独立实物验收。
 
 Keil 打开对应工程，先 Build；确认下载器和板子接好后再执行 Download。`board-pcb1103.c` 已包含 `board.c`，不要把两者同时作为独立源文件加入同一 Keil 目标。
+
+根目录只保留当前使用的 `RM-Base-V5-PCB1103.uvprojx`（H1/H3 总线版）。PWM 和旧板工程已移出；如需兼容其他接法，运行 `powershell -NoProfile -ExecutionPolicy Bypass -File firmware/project.ps1 -AlternativeProfiles` 按需生成，不自动创建。`.uvoptx` 是本机调试选项，`.uvguix.*` 是个人窗口状态，`.lst`、日志和 `EventRecorderStub.scvd` 是生成文件，均不作为公开源码提交。Keil 可能在使用时重新生成这些本地文件。
+
+默认运行 `firmware/project.ps1` 不生成诊断工程或调试选项；需要排查蓝牙时可显式运行 `powershell -NoProfile -ExecutionPolicy Bypass -File firmware/project.ps1 -Diagnostics`，需要默认下载器选项再加 `-DebugOptions`。这些可选生成文件被 Git 忽略，普通构建不会把它们重新放回公开源码。
 
 也可在仓库根目录运行：
 

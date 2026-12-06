@@ -7,6 +7,10 @@ foreach($name in 'project.ps1','keil.template.xml','dap.template.xml'){
 }
 $generate=Join-Path $firmwareDir 'project.ps1'
 & $generate
+$defaultProjects=@(Get-ChildItem -LiteralPath $scratch -Filter '*.uvprojx')
+if($defaultProjects.Count -ne 1 -or $defaultProjects[0].Name -ne 'RM-Base-V5-PCB1103.uvprojx'){throw 'Default generation must contain only the H1 H3 driving project'}
+if(@(Get-ChildItem -LiteralPath $scratch -Filter '*.uvoptx').Count){throw 'Default generation must not create local debugger state'}
+& $generate -AlternativeProfiles -Diagnostics -DebugOptions
 $projects=@(Get-ChildItem -LiteralPath $scratch -Filter '*.uvprojx')
 if($projects.Count -ne 5){throw 'Fresh project generation count'}
 foreach($project in $projects){

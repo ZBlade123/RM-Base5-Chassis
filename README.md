@@ -53,10 +53,12 @@ bluetooth-check/     独立蓝牙诊断程序及配套 APK/HEX
 archive/
   chassis-5.2/       原始 5.1/5.2 纯底盘源码、发布文件和回归
   releases/8.0/      8.0 竖屏版发布快照
-RM-Base-*.uvprojx    Keil 入口；本板通常打开 PCB1103 或 PCB1103-PWM
+RM-Base-V5-PCB1103.uvprojx  根目录唯一 Keil 入口，H1/H3 总线版
 ```
 
 根目录构建缓存、AXF/对象文件、IDE 个人状态和签名身份不入库。开发脚本会在 `release/` 顶层生成临时发布副本，读者下载只看带版本号的 `release/8.1/`。
+
+根目录只保留正在使用的 H1/H3 总线版 Keil 工程。PWM、旧板和 Echo/LinkCheck 工程需要时按参数生成；个人 `.uvoptx/.uvguix.*`、汇编清单和日志不用提交，命令见 [固件导读](firmware/README.md)。
 
 ## 源码入口
 
@@ -99,7 +101,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/build-final.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File desktop/build.ps1
 ```
 
-用 Keil 时先选择正确目标，再 Build；构建输出放在 `keil-out/`，本目录不随仓库提供。当前板默认打开 [RM-Base-V5-PCB1103.uvprojx](RM-Base-V5-PCB1103.uvprojx)；PWM 舵机使用 [PWM 工程](RM-Base-V5-PCB1103-PWM.uvprojx)。其他板型见硬件文档。
+用 Keil 时打开 [RM-Base-V5-PCB1103.uvprojx](RM-Base-V5-PCB1103.uvprojx)，先 Build；构建输出放在 `keil-out/`，本目录不随仓库提供。PWM/旧板工程已从根目录移除，如需使用可按 [固件导读](firmware/README.md) 显式生成。
 
 也支持 **Makefile + CMake + ARM GCC**：工具加入 PATH 后运行 `make`，三个版本的 ELF/MAP/HEX 生成到 `build/arm-gcc/`，不覆盖正式发布文件。`make inspect` 通过 OpenOCD 只读启动向量、四轮 PWM 和方向寄存器，不复位或烧录。详细命令见 [固件导读](firmware/README.md)。
 
