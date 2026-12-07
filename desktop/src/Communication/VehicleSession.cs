@@ -8,17 +8,17 @@ namespace RmControl
     {
         readonly object sync = new object ();
         uint session;
-        int recoveries;
+        int recoveries, transportReopens;
         readonly Queue<int[]> commands = new Queue<int[]>();
         readonly FrameReader parser = new FrameReader();
-        bool hello, ready, armed, armRequested, stopRequested, ended, lastDrive, wiringChecked;
+        bool hello, ready, armed, armRequested, stopRequested, ended, lastDrive, wiringChecked, initialVerified, transportResetPending;
         int wiring;
         int seq, sent, revision, mode, tries, x, y, w, sentVector = Wire.Stick(0, 0), sentRotation = 1000;
         int yaw = 900, pitch = 900, sentYaw = 900, sentPitch = 900;
         char lastDriveOp, lastAimOp;
         long lastDriveAt = -1000, lastExtraAt = -1000, deadline, lastUiAt;
         Request pending;
-        long received;
+        long received, handshakeBytesAtStart;
         string status = "正在核验主控", note = "";
         public VehicleSession(uint session)
         {
@@ -33,6 +33,8 @@ namespace RmControl
                 return new SessionSnapshot
                 {
                     Ready = ready && wiringChecked,
+                    InitialCheckPending = !initialVerified,
+                    TransportResetPending = transportResetPending,
                     Armed = armed,
                     StopPending = stopRequested,
                     Ended = ended,
@@ -138,12 +140,54 @@ namespace RmControl
         {
             lock (sync)
             {
+                if (ended) return;
                 ended = true;
                 armed = false;
                 armRequested = false;
                 x = y = w = 0;
                 commands.Clear();
                 status = reason;
+            }
+        }
+
+        void ResetSession()
+        {
+            revision++;
+            hello = ready = armed = armRequested = stopRequested = false;
+            wiringChecked = false;
+            wiring = 0;
+            x = y = w = seq = tries = 0;
+            commands.Clear();
+            pending = null;
+            yaw = sentYaw;
+            pitch = sentPitch;
+            sentVector = Wire.Stick(0, 0);
+            sentRotation = 1000;
+            lastDriveOp = lastAimOp = '\0';
+            session = session == UInt32.MaxValue ? 1 : session + 1;
+        }
+
+        public bool RequestTransportReopen()
+        {
+            lock (sync)
+            {
+                if (ended || !initialVerified || transportReopens >= 1)
+                    return false;
+                transportReopens++;
+                ResetSession();
+                transportResetPending = true;
+                status = "蓝牙通道未恢复 · 正在重建连接；保持锁定";
+                return true;
+            }
+        }
+
+        public void TransportOpened()
+        {
+            lock (sync)
+            {
+                if (ended) return;
+                transportResetPending = false;
+                status = "蓝牙通道已打开 · 正在重新核验主控；保持锁定";
             }
         }
 
@@ -166,7 +210,7 @@ namespace RmControl
         {
             lock (sync)
             {
-                if (ended)
+                if (ended || transportResetPending)
                     return null;
                 if (armed && now - lastUiAt > 220)
                     Stop();
@@ -188,20 +232,19 @@ namespace RmControl
                         return pending;
                     }
 
-                    if(pending.Op=='H' || (pending.Op=='Q' && pending.Value==8) || ++recoveries>3)
+                    if (pending.Op == 'H')
                     {
-                        Fail(pending.Op == 'H' ? (received == 0 ? "握手超时：未读到字节" : "收到数据但握手不匹配") : pending.Op == 'Q' && pending.Value == 8 ? "车载功能未确认，请使用配套车载 HEX" : "主控连续失去应答，已停发；请检查供电和蓝牙线路");
+                        if (RequestTransportReopen()) return null;
+                        long bytes = received - handshakeBytesAtStart;
+                        Fail((initialVerified ? "恢复握手超时：" : "握手超时：") + (bytes == 0 ? "本轮未收到主控字节" : "本轮收到 " + bytes + " 字节，但未匹配主控握手"));
                         return null;
                     }
-                    revision++;
-                    hello=ready=armed=armRequested=stopRequested=false;
-                    wiringChecked=false;wiring=0;
-                    x=y=w=seq=tries=0;
-                    commands.Clear();pending=null;
-                    yaw=sentYaw;pitch=sentPitch;
-                    sentVector=Wire.Stick(0,0);sentRotation=1000;
-                    lastDriveOp=lastAimOp='\0';
-                    session=session==UInt32.MaxValue?1:session+1;
+                    if ((pending.Op == 'Q' && pending.Value == 8) || ++recoveries > 3)
+                    {
+                        Fail(pending.Op == 'Q' && pending.Value == 8 ? "车载功能未确认，请使用配套车载 HEX" : "主控连续失去应答，已停发；请检查供电和蓝牙线路");
+                        return null;
+                    }
+                    ResetSession();
                     status="主控应答中断 · 已清除操作，正在重新握手；锁定待确认";
                     }
                 }
@@ -282,6 +325,7 @@ namespace RmControl
 
                 if (op == 'Y' || op == 'P')
                     lastAimOp = op;
+                if (op == 'H') handshakeBytesAtStart = received;
                 pending = new Request(op, value, Wire.Frame(op, session, value), revision);
                 deadline = now + (op == 'H' ? 1000 : 275);
                 sent++;
@@ -296,6 +340,7 @@ namespace RmControl
                 if (ended)
                     return;
                 received++;
+                if (transportResetPending) return;
                 byte[] f = parser.Push(value);
                 if (f == null || !Wire.Valid(f, session) || pending == null)
                     return;
@@ -337,6 +382,8 @@ namespace RmControl
                         }
 
                         ready = true;
+                        // The initial deadline must stay disabled while a verified link recovers.
+                        initialVerified = true;
                         mode = got & 15;
                     }
                     if(r.Op=='Q' && r.Value==9)

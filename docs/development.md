@@ -77,6 +77,8 @@ GNU 工具链使用根目录 `Makefile`、`CMakeLists.txt` 和 `cmake/arm-none-e
 | car_test / vehicle_regressions | 路由、超时、急停、限位、忙时拒绝、残留运动清零 |
 | MainStopTest / LateAimStopTest | 迟到回包不能伪造急停确认或重放旧云台目标 |
 | VehicleLinkTest | 连续空闲刷新、操作、错误固件拒绝、丢回包安全恢复、迟到回包、主控复位、持续故障上限与旧接法查询兼容 |
+| TransportReopenTest / desktop/tests/DesktopTests | 原通道卡死后的有限次重建、重新核验、锁定、不重放旧操作、取消和打开期限；区分本轮握手字节与历史累计 |
+| desktop/tests/BluetoothTransportTests | 原生 RFCOMM 地址布局、TCP 回环中的短读/完整写入/EOF/等待期限/释放；回环不访问实物蓝牙 |
 | ControlMathTest / AnalogLinkTest | 摇杆、输出上限、保持、松手、速度变化和重解锁 |
 | ContinuousAxisTest | 慢链路下不断变化的运动及云台两轴不互相饿死 |
 | archive/chassis-5.2 | 保留原始纯底盘协议及旧 App 回归 |

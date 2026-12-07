@@ -10,6 +10,11 @@ namespace RmControl {
         static void Check(bool value,string message){if(!value)throw new Exception(message);}
         static void Wait(Func<bool> condition,int ms,string message){var watch=Stopwatch.StartNew();while(!condition()&&watch.ElapsedMilliseconds<ms)Thread.Sleep(5);Check(condition(),message);}
         static void Basic(){
+            Check(VehicleTransport.AddressForPort("9&01234567&0&0123456789AB_C00000000","COM7","com7")==0x0123456789ABUL,"selected paired COM did not resolve its native Bluetooth address");
+            Check(VehicleTransport.AddressForPort("9&01234567&0&0123456789AB_C00000000","COM3","COM7")==null,"another device's COM address was selected");
+            Check(VehicleTransport.AddressForPort("9&01234567&0&000000000000_00000027","COM7","COM7")==null,"inbound port was accepted as a remote Bluetooth device");
+            Check(VehicleTransport.AddressForPort("9&01234567&0&000000000000_C00000000","COM7","COM7")==null,"zero Bluetooth address accepted");
+            Check(VehicleTransport.AddressForPort("9&01234567&0&0123456789AB_C00000000-extra","COM7","COM7")==null,"malformed Bluetooth instance accepted");
             byte[] frame=Wire.Frame('H',0x12345678,0);
             Check(frame.Length==18&&Wire.Valid(frame,0x12345678),"frame envelope");
             Check(System.Text.Encoding.ASCII.GetString(frame)=="~B5H123456780009D\n","CRC fixture");
@@ -23,6 +28,11 @@ namespace RmControl {
             input.Set('D',true);input.Set('E',true);demand=input.Demand();
             Check(Math.Abs(demand[0])+Math.Abs(demand[1])+Math.Abs(demand[2])<=300,"combined speed limit");
             input.Speed=0;demand=input.Demand();Check(demand[0]==0&&demand[1]==0&&demand[2]==0,"zero output");
+            Check(InputState.AimYaw(900,100)==800,"mouse right reverses physical yaw");
+            Check(InputState.AimYaw(900,-100)==1000,"mouse left reverses physical yaw");
+            Check(InputState.AimYaw(50,100)==0&&InputState.AimYaw(1750,-100)==1800,"reversed mouse yaw remains clamped");
+            input.Clear();input.Speed=55;input.Set('S',true);demand=input.Demand();
+            Check(demand[0]==-550&&demand[1]==0&&demand[2]==0,"S alone must not command strafe or yaw");
             input.Clear();Check(input.Neutral,"clear input");
             Check(!input.CanArm(key=>key=='W'),"physically held W allowed arm after logical clear");
             Check(input.CanArm(key=>false),"all physically released should allow arm");
@@ -42,6 +52,10 @@ namespace RmControl {
             Check(s.Snapshot().Ready&&s.Snapshot().ServoWiring==1,"H1/H3 wiring confirmed");return s;
         }
         static void StateMachine(){
+            var terminal=new VehicleSession(1);terminal.Fail("first connection deadline");terminal.Fail("late native open exception");
+            Check(terminal.Snapshot().Status=="first connection deadline","late transport exception replaced the original terminal reason");
+            Check(new VehicleSession(1).Snapshot().InitialCheckPending,"unverified link must retain its initial deadline");
+            Check(!Handshake().Snapshot().InitialCheckPending,"verified link must finish its initial deadline");
             var s=Handshake();s.Beat(4);s.Arm();var a=s.Next(5);Check(a.Op=='A',"arm");Reply(s,a,'R',a.Value,6);
             s.Drive(300,0,200);var first=s.Next(7);Check(first.Op=='Z',"rotation initial");Reply(s,first,'z',first.Value,8);
             var second=s.Next(9);Check(second.Op=='V',"translation follows rotation");Reply(s,second,'v',second.Value,10);
@@ -83,11 +97,13 @@ namespace RmControl {
             public void Write(byte[] bytes){lock(sync)requests.Add((byte[])bytes.Clone());process.StandardInput.BaseStream.Write(bytes,0,bytes.Length);process.StandardInput.BaseStream.Flush();}
             public int Count(char op){lock(sync){int n=0;foreach(var f in requests)if(f[3]==op)n++;return n;}}
             public int Last(char op){lock(sync){for(int i=requests.Count-1;i>=0;i--)if(requests[i][3]==op)return Wire.Value(requests[i]);return -1;}}
+            public void LoseConnection(){process.Kill();}
             public void Dispose(){closed=true;try{process.StandardInput.Close();if(!process.WaitForExit(150))process.Kill();}catch{}process.Dispose();}
         }
         sealed class Fixture : IDisposable {
             public readonly PeerTransport Peer;public readonly Connection Connection;public readonly Timer Heartbeat;
-            public Fixture(string exe,string mode){Peer=new PeerTransport(exe,mode);Connection=new Connection(()=>Peer);Heartbeat=new Timer(delegate{Connection.Beat();},null,0,40);}
+            int opens;
+            public Fixture(string exe,string mode){Peer=new PeerTransport(exe,mode);Connection=new Connection(delegate{if(Interlocked.Increment(ref opens)>1)throw new IOException("Single-channel fixture has no replacement transport");return Peer;});Heartbeat=new Timer(delegate{Connection.Beat();},null,0,40);}
             public void Dispose(){Heartbeat.Dispose();Connection.Dispose();}
         }
         static void RealC(string exe,string mode){using(var f=new Fixture(exe,mode)){
@@ -145,6 +161,88 @@ namespace RmControl {
             }
             Console.WriteLine("PASS: persistent silence/repeated loss are bounded; legacy wiring query falls back without guessing");
         }
-        static int Main(string[] args){try{Basic();StateMachine();Demo();if(args.Length>0){RecoveryC(args[0]);RecoveryLimitsC(args[0]);RealC(args[0],"normal");RealC(args[0],"slow");FailureC(args[0]);}Console.WriteLine("All desktop tests passed");return 0;}catch(Exception e){Console.Error.WriteLine(e);return 1;}}
+        static void TransportReopenC(string exe){
+            var first=new PeerTransport(exe,"silent-after-drive");PeerTransport second=null;int opens=0;
+            using(var connection=new Connection(delegate{
+                if(Interlocked.Increment(ref opens)==1)return first;
+                second=new PeerTransport(exe,"normal");return second;
+            }))using(var heartbeat=new Timer(delegate{connection.Beat();},null,0,40)){
+                var s=connection.Session;Wait(()=>s.Snapshot().Ready,2000,"initial channel capability");
+                s.Arm();Wait(()=>s.Snapshot().Armed,1500,"initial channel unlock");s.Drive(300,0,0);
+                Wait(()=>first.Count('V')==1,1500,"interrupt forwarding after drive");
+                s.Aim(1200,1100);s.Command('F',1);
+                Wait(()=>Volatile.Read(ref opens)>=2,5000,"failed in-channel handshake must recreate the Bluetooth transport");
+                Wait(()=>s.Snapshot().Ready&&!s.Snapshot().Ended,2000,"new channel capability and wiring verification");
+                Check(opens==2&&!s.Snapshot().Armed,"recreated channel must stay locked with a bounded open count");
+                Thread.Sleep(350);
+                Check(second.Count('A')==0&&second.Count('V')==0&&second.Count('F')==0&&second.Count('Y')==0&&second.Count('P')==0,"channel recreation replayed an old operation");
+                Check(second.Count('Q')>=2&&second.Count('M')>0,"new channel skipped capability/wiring verification or locked keepalive");
+                s.Arm();Wait(()=>s.Snapshot().Armed,1500,"explicit unlock after channel recreation");
+                Wait(()=>second.Count('V')>0,1500,"neutral heartbeat after explicit unlock");
+                Check(second.Last('V')==Wire.Stick(0,0),"new channel resumed old keyboard demand");
+            }
+            Console.WriteLine("PASS: stuck channel is recreated once, reverified and locked; old drive/aim/trigger are never replayed");
+        }
+        sealed class SilentTransport : ITransport {
+            public int Writes,Disposed;
+            public int Read(byte[] bytes){return 0;}
+            public void Write(byte[] bytes){Interlocked.Increment(ref Writes);}
+            public void Dispose(){Interlocked.Increment(ref Disposed);}
+        }
+        static void TransportReopenFailuresC(string exe){
+            int opens=0;var silent=new SilentTransport();var first=new PeerTransport(exe,"silent-after-drive");
+            using(var c=new Connection(delegate{if(Interlocked.Increment(ref opens)==1)return first;return silent;}))
+            using(var heartbeat=new Timer(delegate{c.Beat();},null,0,40)){
+                var s=c.Session;Wait(()=>s.Snapshot().Ready,2000,"capability before persistent channel loss");s.Arm();
+                Wait(()=>s.Snapshot().Armed,1500,"unlock before persistent channel loss");s.Drive(300,0,0);
+                Wait(()=>s.Snapshot().Ended,8500,"permanent silence must stop after one replacement channel");
+                Check(opens==2&&silent.Writes==3,"permanent silence reopened without limit or sent non-handshake commands");
+                Check(s.Snapshot().Received>0&&s.Snapshot().Status.Contains("本轮未收到"),"historical reply bytes were reported as new handshake data");
+            }
+            opens=0;silent=new SilentTransport();
+            using(var c=new Connection(delegate{Interlocked.Increment(ref opens);return silent;})){
+                Wait(()=>c.Session.Snapshot().Ended,4000,"initial silent handshake must finish");
+                Check(opens==1,"unverified initial connection was automatically reopened");
+            }
+            Console.WriteLine("PASS: permanent silence is bounded to one replacement, initial silence never reopens, handshake counts exclude historical bytes");
+        }
+        static void TransportEofC(string exe){
+            int opens=0;var first=new PeerTransport(exe,"normal");PeerTransport second=null;
+            using(var c=new Connection(delegate{if(Interlocked.Increment(ref opens)==1)return first;second=new PeerTransport(exe,"normal");return second;}))
+            using(var heartbeat=new Timer(delegate{c.Beat();},null,0,40)){
+                Wait(()=>c.Session.Snapshot().Ready,2000,"capability before EOF");first.LoseConnection();
+                Wait(()=>Volatile.Read(ref opens)==2,2000,"verified EOF did not create a fresh transport");
+                Wait(()=>c.Session.Snapshot().Ready&&!c.Session.Snapshot().Ended,2000,"capability after EOF");
+                Check(!c.Session.Snapshot().Armed&&second.Count('A')==0,"EOF recovery unlocked without permission");
+            }
+            Console.WriteLine("PASS: verified transport EOF recreates and reverifies a locked channel");
+        }
+        static void TransportCancellationC(string exe){
+            using(var opening=new ManualResetEventSlim())using(var release=new ManualResetEventSlim()){
+                int opens=0;var silent=new SilentTransport();var first=new PeerTransport(exe,"silent-after-drive");
+                using(var c=new Connection(delegate{if(Interlocked.Increment(ref opens)==1)return first;opening.Set();release.Wait(3000);return silent;}))
+                using(var heartbeat=new Timer(delegate{c.Beat();},null,0,40)){
+                    Wait(()=>c.Session.Snapshot().Ready,2000,"capability before cancellation");c.Session.Arm();
+                    Wait(()=>c.Session.Snapshot().Armed,1500,"unlock before cancellation");c.Session.Drive(300,0,0);
+                    Wait(()=>opening.IsSet,5000,"replacement channel never began opening");c.Dispose();release.Set();
+                    Wait(()=>Volatile.Read(ref silent.Disposed)==1,1500,"late transport was not disposed after cancel");
+                    Check(opens==2&&silent.Writes==0,"cancelled recovery sent a handshake or reopened again");
+                }
+            }
+            Console.WriteLine("PASS: cancelling during replacement open closes the late transport without sending any commands");
+        }
+        static void TransportOpenDeadline(){
+            using(var release=new ManualResetEventSlim()){
+                var silent=new SilentTransport();
+                using(var c=new Connection(delegate{release.Wait(15000);return silent;})){
+                    Wait(()=>c.Session.Snapshot().Ended,13500,"blocked transport open has no bounded deadline");
+                    release.Set();Wait(()=>Volatile.Read(ref silent.Disposed)==1,1500,"timed-out late transport was not disposed");
+                    Check(silent.Writes==0,"timed-out open sent commands");
+                }
+            }
+            Console.WriteLine("PASS: blocked transport open expires and disposes a late result without sending commands");
+        }
+        static void ReopenTests(string exe){TransportReopenC(exe);TransportReopenFailuresC(exe);TransportEofC(exe);TransportCancellationC(exe);TransportOpenDeadline();}
+        static int Main(string[] args){try{if(args.Length>1&&args[1]=="reopen"){ReopenTests(args[0]);return 0;}Basic();StateMachine();Demo();if(args.Length>0){ReopenTests(args[0]);RecoveryC(args[0]);RecoveryLimitsC(args[0]);RealC(args[0],"normal");RealC(args[0],"slow");FailureC(args[0]);}Console.WriteLine("All desktop tests passed");return 0;}catch(Exception e){Console.Error.WriteLine(e);return 1;}}
     }
 }

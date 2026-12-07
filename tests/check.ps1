@@ -45,10 +45,12 @@ try {
     & $Gcc -std=c99 -Wall -Wextra -Werror -I firmware firmware/base.c firmware/car.c firmware/gimbal.c firmware/shooter.c tests/vehicle_peer.c -o $peer
     if($LASTEXITCODE){throw 'vehicle interop build failed'}
     $stub=@(Get-ChildItem -LiteralPath tests/stubs/android -Filter '*.java' -Recurse | ForEach-Object FullName)
-    & "$Jdk/bin/javac.exe" --release 8 -encoding UTF-8 -d $work @stub android/src/org/rmbase/standalone/Link.java android/src/org/rmbase/standalone/Wire.java android/src/org/rmbase/standalone/ReplyInput.java android/src/org/rmbase/standalone/ControlMath.java tests/VehicleLinkTest.java tests/LateAimStopTest.java tests/ControlMathTest.java tests/AnalogLinkTest.java tests/ContinuousAxisTest.java
+    & "$Jdk/bin/javac.exe" --release 8 -encoding UTF-8 -d $work @stub android/src/org/rmbase/standalone/Link.java android/src/org/rmbase/standalone/Wire.java android/src/org/rmbase/standalone/ReplyInput.java android/src/org/rmbase/standalone/ControlMath.java tests/VehicleLinkTest.java tests/TransportReopenTest.java tests/LateAimStopTest.java tests/ControlMathTest.java tests/AnalogLinkTest.java tests/ContinuousAxisTest.java
     if($LASTEXITCODE){throw 'vehicle Java build failed'}
     & "$Jdk/bin/java.exe" -cp $work org.rmbase.standalone.VehicleLinkTest $peer
     if($LASTEXITCODE){throw 'vehicle Java/C interop failed'}
+    & "$Jdk/bin/java.exe" -cp $work org.rmbase.standalone.TransportReopenTest $peer
+    if($LASTEXITCODE){throw 'Android transport reopen regression failed'}
     & "$Jdk/bin/java.exe" -cp $work org.rmbase.standalone.LateAimStopTest
     if($LASTEXITCODE){throw 'late aim/stop regression failed'}
     & "$Jdk/bin/java.exe" -cp $work org.rmbase.standalone.ControlMathTest

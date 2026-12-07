@@ -20,7 +20,7 @@ final class ReplyInput implements Runnable {
     private int lastValue;
     private long lastFrameMs;
     private IOException failure;
-    private long bytes;
+    private long bytes, sessionStart;
 
     ReplyInput(InputStream input, int session) {
         this.input = input;
@@ -29,7 +29,10 @@ final class ReplyInput implements Runnable {
 
     synchronized void session(int next) {
         session=next;
-        expecting=matched=false;
+        expecting=matched=ext=false;
+        parser.used=0;
+        lastLetter=0;lastValue=extValue=0;lastFrameMs=0;
+        sessionStart=bytes;
     }
 
     synchronized void expect(int sequence, int direction, boolean armed) {
@@ -64,6 +67,8 @@ final class ReplyInput implements Runnable {
     synchronized long frameAge(long nowMs) { return lastFrameMs == 0 ? -1 : nowMs - lastFrameMs; }
 
     synchronized long bytes() { return bytes; }
+
+    synchronized long sessionBytes() { return bytes-sessionStart; }
 
     synchronized void cancel() {
         canceled = true;
@@ -110,7 +115,7 @@ final class ReplyInput implements Runnable {
                 }
             }
         } catch (IOException e) {
-            synchronized (this) { failure = e; notifyAll(); }
+            synchronized (this) { if(!canceled){failure = e; notifyAll();} }
         }
     }
 }

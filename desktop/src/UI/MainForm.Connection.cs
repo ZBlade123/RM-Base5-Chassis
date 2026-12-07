@@ -37,14 +37,28 @@ namespace RmControl
             }
 
             bool localDemo = demo.Checked;
-            connection = new Connection(localDemo ? (Func<ITransport>)(() => new DemoTransport()) : (() => new SerialTransport(selected)));
+            Func<ITransport> open;
+            try
+            {
+                ulong address;
+                if (localDemo) open = () => new DemoTransport();
+                else if (VehicleTransport.TryGetBluetoothAddress(selected, out address))
+                    open = () => new BluetoothTransport(address);
+                else open = () => new SerialTransport(selected);
+            }
+            catch (Exception e)
+            {
+                note.Text = "无法读取所选设备连接信息：" + e.Message;
+                return;
+            }
+            connection = new Connection(open);
             input.Clear();
             yaw = pitch = 900;
             arming = false;
             connect.Text = "断开";
             ports.Enabled = false;
             viewport.Demo = localDemo;
-            status.Text = localDemo ? "演示模式 · 正在模拟主控握手" : "正在打开小车串口并核验主控";
+            status.Text = localDemo ? "演示模式 · 正在模拟主控握手" : "正在连接小车并核验主控";
         }
 
         void Disconnect()
@@ -80,7 +94,7 @@ namespace RmControl
                 {
                     connection.Beat();
                     var next = connection.Session.Snapshot();
-                    if (!next.Ready && !next.Ended && connection.Now > 12000)
+                    if (next.InitialCheckPending && !next.Ended && connection.Now > 12000)
                     {
                         connection.Session.Fail("连接或主控功能核验超时，请检查蓝牙出站串口");
                         next = connection.Session.Snapshot();
@@ -132,7 +146,7 @@ namespace RmControl
                     double scale = sensitivity.Value * (rightHeld ? 0.30 : 1);
                     if (dx != 0 || dy != 0)
                     {
-                        yaw = Math.Max(0, Math.Min(1800, yaw + (int)Math.Round(dx * scale)));
+                        yaw = InputState.AimYaw(yaw, (int)Math.Round(dx * scale));
                         pitch = Math.Max(200, Math.Min(1600, pitch - (int)Math.Round(dy * scale)));
                         connection.Session.Aim(yaw, pitch);
                         Cursor.Position = center;

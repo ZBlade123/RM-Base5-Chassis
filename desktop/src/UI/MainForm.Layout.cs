@@ -70,7 +70,7 @@ namespace RmControl
             };
             root.Controls.Add(bar, 0, 0);
             root.SetColumnSpan(bar, 2);
-            var title = LabelOf("RM 控制台 · 8.1", 16, TextColor);
+            var title = LabelOf("RM · 8.1.0.5", 16, TextColor);
             title.Size = new Size(285, 40);
             bar.Controls.Add(title);
             ports.DropDownStyle = ComboBoxStyle.DropDownList;

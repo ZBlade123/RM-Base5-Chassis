@@ -171,6 +171,13 @@ def verify(path, mode):
         duties=[struct.unpack('<I',cpu.mem_read(0x40000034+j*4,4))[0] for j in range(4)]
         assert max(duties) <= 999*speed/100, (speed,duties)
     exchange(4180,'V',(31<<6)|31,'v',(31<<6)|31)
+    # Equal forward+left demands: FL/RR zero, RL/FR driven. Current PCB1103
+    # mounting maps those driven wheels to U25/PA1 and U26/PA0 (CCR2/CCR1).
+    packed_diagonal=(46<<6)|46
+    exchange(4183,'V',packed_diagonal,'v',packed_diagonal)
+    step(4184)
+    assert [word(0x40000034+j*4) for j in range(4)]==[965,965,0,0], 'physical wheel mapping differs from U24/U25/U27/U26'
+    exchange(4186,'V',(31<<6)|31,'v',(31<<6)|31)
     exchange(4190,'Z',600,'z',600)
     step(4265) # Driver applies on the next tick, with its 70 ms reversal guard.
     assert any(struct.unpack('<I',cpu.mem_read(0x40000034+j*4,4))[0]>0 for j in range(4))
@@ -203,6 +210,19 @@ def verify(path, mode):
         assert gpio_b_levels[0] & 3 == 3
         dma_fault[0] = False
         exchange(4662,'H',0,'L',0)
+    # Hold reverse for multiple watchdog periods; every channel must stay equal.
+    exchange(5000,'H',0,'L',0)
+    exchange(5010,'A',1<<4,'R',1<<4)
+    reverse=(15<<6)|31  # decoded vx=-516, vy=0 -> duty 515 on each wheel
+    for i in range(16):
+        now=5011+i*90
+        exchange(now,'V',reverse,'v',reverse)
+        step(now+1)
+        assert [word(0x40000034+j*4) for j in range(4)]==[515]*4, (path.name,'held reverse duty mismatch')
+    exchange(6451,'V',(31<<6)|31,'v',(31<<6)|31)
+    step(6452)
+    assert all(word(0x40000034+j*4)==0 for j in range(4)), 'reverse release did not stop'
+    exchange(6453,'S',2<<4,'L',2<<4)
     wiring = ', H1/H3 independent decoded DMA streams and DMA-fault lock' if mode == 2 and h1h3 else ''
     print(f'PASS: {path.name}: boot motor/trigger off, servo centering, 45 keep-alives, gimbal/trigger/stop, joystick PWM 0-100%, rotation/release, 350 ms link-loss stop{wiring}')
 

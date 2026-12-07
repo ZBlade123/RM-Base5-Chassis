@@ -39,12 +39,13 @@ typedef struct {
     int8_t sign;
 } Motor;
 
-/* 顺序为左前、左后、右后、右前；sign 保留各 PCB 的电机极性。 */
+/* 逻辑顺序为左前、左后、右后、右前；sign 是 PCB 插座的电气极性。 */
 static const Motor motors[4] = {
 #if RR_ALT == 2
-    /* PCB1103: U25/U24/U26/U27, B-channel connectors have M+ on BO2. */
-    {PA, PA, 5, 4, 1, 1}, {PA, PA, 6, 7, 2, -1},
-    {PB, PB, 15, 5, 0, -1}, {PB, PB, 12, 13, 3, 1}
+    /* Current mounting FL/RL/RR/FR = U24/U25/U27/U26.
+       Keep each connector's polarity; only its physical wheel assignment changes. */
+    {PA, PA, 6, 7, 2, -1}, {PA, PA, 5, 4, 1, 1},
+    {PB, PB, 12, 13, 3, 1}, {PB, PB, 15, 5, 0, -1}
 #else
     {PA, PA, 4, 5, 1, 1}, {PA, PA, 6, 7, 2, 1},
 #if RR_ALT

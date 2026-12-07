@@ -4,6 +4,7 @@ import android.bluetooth.*;
 import java.io.*;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /** Runs the actual Android transport and actual C vehicle protocol over a pipe. */
 public final class VehicleLinkTest {
@@ -15,7 +16,8 @@ public final class VehicleLinkTest {
         check(condition.get(),message);
     }
     static final class Fixture implements AutoCloseable {
-        final Process peer;
+        final List<Process> peers=new CopyOnWriteArrayList<>();
+        final AtomicInteger creates=new AtomicInteger(),disposes=new AtomicInteger();
         final Link link;
         final Thread worker;
         final ScheduledExecutorService heartbeat=Executors.newSingleThreadScheduledExecutor();
@@ -23,21 +25,27 @@ public final class VehicleLinkTest {
         final BlockingQueue<String> notes=new LinkedBlockingQueue<>();
         volatile String ended;
         volatile boolean armed;
+        volatile boolean holdHello;
         Fixture(String exe,String mode)throws Exception {
-            peer=new ProcessBuilder(exe,mode).redirectError(ProcessBuilder.Redirect.INHERIT).start();
-            BluetoothSocket socket=new BluetoothSocket(){
+            link=new Link(new BluetoothDevice(){public BluetoothSocket createRfcommSocketToServiceRecord(UUID u)throws IOException{
+                final int attempt=creates.incrementAndGet();
+                final Process peer=new ProcessBuilder(exe,mode).redirectError(ProcessBuilder.Redirect.INHERIT).start();
+                peers.add(peer);
+                return new BluetoothSocket(){
                 public void connect(){}
                 public InputStream getInputStream(){return peer.getInputStream();}
                 public OutputStream getOutputStream(){return new OutputStream(){
                     public void write(int b){throw new AssertionError("unframed output");}
                     public void write(byte[] f,int off,int n)throws IOException{
                         byte[] copy=Arrays.copyOfRange(f,off,off+n);requests.add(copy);
+                        if(copy[3]=='H'&&holdHello)return;
+                        if(attempt>1&&mode.equals("silent-after-drive"))return;
                         peer.getOutputStream().write(copy);peer.getOutputStream().flush();
                     }
                 };}
-                public void close()throws IOException{peer.getOutputStream().close();}
-            };
-            link=new Link(new BluetoothDevice(){public BluetoothSocket createRfcommSocketToServiceRecord(UUID u){return socket;}},new Link.Sink(){
+                public void close()throws IOException{disposes.incrementAndGet();peer.getOutputStream().close();peer.destroyForcibly();}
+                };
+            }},new Link.Sink(){
                 public void state(Link l,String s,boolean ready,boolean unlocked){armed=unlocked;}
                 public void note(Link l,String s){notes.add(s);}
                 public void ended(Link l,String s){ended=s;}
@@ -51,9 +59,22 @@ public final class VehicleLinkTest {
             notes.clear();link.command(op,value);
             String reply=notes.poll(2,TimeUnit.SECONDS);check(reply!=null,"missing "+op+" reply");
         }
-        public void close()throws Exception{heartbeat.shutdownNow();link.close();worker.join(1500);peer.destroyForcibly();}
+        public void close()throws Exception{heartbeat.shutdownNow();link.close();worker.join(1500);for(Process peer:peers)peer.destroyForcibly();}
     }
     public static void main(String[] args)throws Exception {
+        check(new Link(null,null).initialCheckPending(),"unopened connection must retain its initial timeout");
+        try(Fixture f=new Fixture(args[0],"drop-vector-once")){
+            waitFor(()->f.link.vehicleReady(),2000,"initial verification before timeout-boundary recovery");
+            check(!f.link.initialCheckPending(),"verified link still has an initial timeout");
+            f.holdHello=true;
+            f.link.unlock();waitFor(()->f.armed,1500,"unlock before interrupted reply");f.link.vector(300,0,0);
+            waitFor(()->f.count('H')>=2&&!f.link.vehicleReady(),2000,"hold recovery handshake across initial-timeout callback");
+            check(!f.link.initialCheckPending(),"initial timeout was re-enabled during recovery of a verified link");
+            f.holdHello=false;
+            waitFor(()->f.link.vehicleReady()&&!f.armed,2000,"recover locked without the stale initial timeout");
+            check(f.ended==null,"initial-timeout boundary closed a recovering link");
+        }
+        System.out.println("PASS: Android initial timeout remains disabled during recovery of a verified link");
         for(String mode:new String[]{"drop-idle-once","drop-vector-once","late-vector-once","reset-vector-once"}){
             try(Fixture f=new Fixture(args[0],mode)){
                 waitFor(()->f.link.vehicleReady(),2000,"initial capability: "+mode);
@@ -108,8 +129,10 @@ public final class VehicleLinkTest {
             try(Fixture f=new Fixture(args[0],mode)){
                 waitFor(()->f.link.vehicleReady(),2000,"capability before persistent failure");
                 if(mode.equals("silent-after-drive")){f.link.unlock();waitFor(()->f.armed,1500,"arm");f.link.vector(300,0,0);}
-                waitFor(()->f.ended!=null,5500,"persistent failure must stop bounded recovery");
-                check(f.count('H')<=4&&f.count('V')<=1&&f.count('F')==0,"persistent failure retried movement or recovered without limit");
+                waitFor(()->f.ended!=null,8500,"persistent failure must stop bounded recovery");
+                int attempts=mode.equals("silent-after-drive")?2:1;
+                check(f.creates.get()==attempts&&f.disposes.get()==attempts,"persistent failure must dispose distinct channels");
+                check(f.count('H')<=7&&f.count('V')<=1&&f.count('F')==0,"persistent failure retried movement or recovered without limit");
             }
         }
         try(Fixture f=new Fixture(args[0],"old-wiring")){

@@ -22,4 +22,8 @@ final class ControlMath {
         if(Float.isNaN(fraction)||Float.isInfinite(fraction))return Math.max(min,Math.min(max,anchor));
         return Math.max(min,Math.min(max,anchor+Math.round(fraction*1800)));
     }
+    static int aimYaw(int anchor,float rightFraction){
+        // This mount turns left as the servo command increases. Pitch is unchanged.
+        return aim(anchor,-rightFraction,0,1800);
+    }
 }

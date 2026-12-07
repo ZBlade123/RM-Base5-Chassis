@@ -39,7 +39,7 @@ namespace RmControl
         FormWindowState previousState;
         public MainForm(bool startDemo)
         {
-            Text = "RM控制电脑版 8.1";
+            Text = "RM控制电脑版 8.1.0.5";
             BackColor = Background;
             ForeColor = TextColor;
             Font = new Font("Microsoft YaHei UI", 10);

@@ -15,6 +15,8 @@
 | 后台通信 | [Communication/Connection.cs](Communication/Connection.cs) | 线程收发循环、计时、UI 心跳和连接退出 |
 | 传输接口 | [Communication/ITransport.cs](Communication/ITransport.cs) | 字节 Read/Write/Dispose 契约 |
 | 串口实现 | [Communication/SerialTransport.cs](Communication/SerialTransport.cs) | 打开 COM、设置 9600 8N1、读写和释放 |
+| 蓝牙设备映射 | [Communication/VehicleTransport.cs](Communication/VehicleTransport.cs) | 从所选出站 COM 只读解析配对设备；不保存地址 |
+| 原生蓝牙实现 | [Communication/BluetoothTransport.cs](Communication/BluetoothTransport.cs) | Windows RFCOMM SPP、连接期限、完整发送、字节接收与关闭 |
 | 演示实现 | [Communication/DemoTransport.cs](Communication/DemoTransport.cs) | 内存模拟主控，完全不接硬件 |
 | 帧编码 | [Protocol/Wire.cs](Protocol/Wire.cs) | 18 字节编码、CRC、会话校验和模拟值打包 |
 | 流分帧 | [Protocol/FrameReader.cs](Protocol/FrameReader.cs) | 从任意字节流识别完整帧和重新同步 |

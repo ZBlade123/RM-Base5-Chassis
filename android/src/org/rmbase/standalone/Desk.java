@@ -173,7 +173,7 @@ public final class Desk extends Activity implements Link.Sink {
     private void open(BluetoothDevice device){
         disconnect("准备连接");link=new Link(device,this);Link fresh=link;fresh.beat();render();
         status.setText("正在连接所选模块…");new Thread(fresh,"rm-control-spp").start();
-        ui.postDelayed(()->{if(link==fresh&&!fresh.vehicleReady())disconnect("连接或车载功能核验超时");},12000);
+        ui.postDelayed(()->{if(link==fresh&&fresh.initialCheckPending())disconnect("连接或车载功能核验超时");},12000);
     }
     private void disconnect(String reason){
         if(stick!=null)stick.center();if(gimbal!=null)gimbal.cancelGesture();

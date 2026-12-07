@@ -20,7 +20,7 @@ final class GimbalPad extends View {
         paint.setStyle(Paint.Style.FILL);paint.setColor(Color.rgb(21,38,58));c.drawRoundRect(pad,pad,w-pad,h-pad,dp(16),dp(16),paint);
         paint.setColor(Color.rgb(40,63,86));paint.setStrokeWidth(dp(1));
         for(int i=1;i<=3;i++){float xx=pad+(w-2*pad)*i/4;float yy=pad+(h-2*pad)*i/4;c.drawLine(xx,pad,xx,h-pad,paint);c.drawLine(pad,yy,w-pad,yy,paint);}
-        float xx=pad+(w-2*pad)*yaw/1800f,yy=pad+(h-2*pad)*(1600-pitch)/1400f;
+        float xx=pad+(w-2*pad)*(1800-yaw)/1800f,yy=pad+(h-2*pad)*(1600-pitch)/1400f;
         paint.setColor(isEnabled()?Color.rgb(255,190,85):Color.rgb(101,112,122));
         c.drawCircle(xx,yy,dp(7),paint);c.drawLine(xx-dp(14),yy,xx+dp(14),yy,paint);c.drawLine(xx,yy-dp(14),xx,yy+dp(14),paint);
         paint.setColor(Color.rgb(193,225,234));paint.setTextAlign(Paint.Align.CENTER);paint.setTextSize(dp(12));
@@ -36,7 +36,7 @@ final class GimbalPad extends View {
         }
         int index=e.findPointerIndex(finger);if(index<0){cancelGesture();return true;}
         if(action==MotionEvent.ACTION_MOVE){
-            yaw=ControlMath.aim(anchorYaw,(e.getX(index)-downX)/Math.max(1,getWidth()),0,1800);
+            yaw=ControlMath.aimYaw(anchorYaw,(e.getX(index)-downX)/Math.max(1,getWidth()));
             pitch=ControlMath.aim(anchorPitch,(downY-e.getY(index))/Math.max(1,getHeight()),200,1600);
             listener.aimed(yaw,pitch);invalidate();
         }

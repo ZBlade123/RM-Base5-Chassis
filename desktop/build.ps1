@@ -13,7 +13,7 @@ $out=[IO.Directory]::CreateDirectory((Join-Path $PSScriptRoot 'release/8.1')).Fu
 [IO.File]::Copy($exe,(Join-Path $out $name),$true)
 $readme=Join-Path $PSScriptRoot 'README.md'
 if(Test-Path -LiteralPath $readme){
-    $releaseNotes=[IO.File]::ReadAllText($readme).Replace('](src/README.md)','](../../src/README.md)')
+    $releaseNotes=[IO.File]::ReadAllText($readme).Replace('](src/README.md)','](../../src/README.md)').Replace('](../docs/','](../../../docs/')
     [IO.File]::WriteAllText((Join-Path $out 'README.md'),$releaseNotes,[Text.UTF8Encoding]::new($false))
 }
 $record=[ordered]@{version='8.1';platform='Windows .NET Framework 4.8';label='RM Desktop Control';compatibleFirmware='Base5-Car-PCB1103 (bus or PWM), Q8 capability 0x132/0x131';files=@()}

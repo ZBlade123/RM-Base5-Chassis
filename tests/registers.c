@@ -16,8 +16,8 @@ static unsigned nibble(uint32_t port,int pinno){return (REG(port+4*(pinno/8))>>(
 int main(void){
     unsigned i; REG(PA)=REG(PA+4)=REG(PB)=REG(PB+4)=0x44444444u; board_init();
 #if RR_ALT == 2
-    /* U11-A, U11-B, U12-A, U12-B, joined by symbol pin numbers to PCB PAD_NET. */
-    const Motor actual[4]={{PA,PA,5,4,1,1},{PA,PA,6,7,2,-1},{PB,PB,15,5,0,-1},{PB,PB,12,13,3,1}};
+    /* Current vehicle mounting: U24=FL, U25=RL, U27=RR, U26=FR. */
+    const Motor actual[4]={{PA,PA,6,7,2,-1},{PA,PA,5,4,1,1},{PB,PB,12,13,3,1},{PB,PB,15,5,0,-1}};
     for(i=0;i<4;i++){
         assert(motors[i].a==actual[i].a && motors[i].b==actual[i].b);
         assert(motors[i].x==actual[i].x && motors[i].y==actual[i].y && motors[i].ch==actual[i].ch && motors[i].sign==actual[i].sign);
@@ -39,5 +39,21 @@ int main(void){
     outputs(2,79);for(i=0;i<4;i++)assert(REG(TIM2+0x34+4*i)==0);
     outputs(2,80);for(i=0;i<4;i++)assert(REG(TIM2+0x34+4*i)==300);
     outputs(0,81);for(i=0;i<4;i++)assert(REG(TIM2+0x34+4*i)==0);
+    {
+        Base demand={0}; int16_t logical[4]; unsigned j;
+        base_vector(&demand,-1000,0,0); base_mix(&demand,logical);
+        for(i=0;i<4;i++)assert(logical[i]==-999);
+        board_outputs(&demand,200);
+        for(i=0;i<4;i++)assert(REG(TIM2+0x34+4*i)==999); /* reverse stays equal on all sockets */
+#if RR_ALT == 2
+        for(i=0;i<4;i++){
+            for(j=0;j<4;j++)logical[j]=0;
+            logical[i]=400; drive(logical,300+100*i);
+            for(j=0;j<4;j++)assert(REG(TIM2+0x34+4*j)==(j==actual[i].ch?400u:0u));
+        }
+#else
+        (void)j;
+#endif
+    }
     printf("PASS: board profile %d, all four PWM outputs, neutral on reset/stop, reversal guard\n",RR_ALT);return 0;
 }

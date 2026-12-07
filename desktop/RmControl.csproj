@@ -18,6 +18,8 @@
     <Compile Include="src\Models\SessionSnapshot.cs"/>
     <Compile Include="src\Communication\ITransport.cs"/>
     <Compile Include="src\Communication\SerialTransport.cs"/>
+    <Compile Include="src\Communication\BluetoothTransport.cs"/>
+    <Compile Include="src\Communication\VehicleTransport.cs"/>
     <Compile Include="src\Communication\DemoTransport.cs"/>
     <Compile Include="src\Communication\Connection.cs"/>
     <Compile Include="src\Communication\VehicleSession.cs"/>

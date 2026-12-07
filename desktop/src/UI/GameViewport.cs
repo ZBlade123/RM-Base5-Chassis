@@ -46,7 +46,7 @@ namespace RmControl
                 g.DrawLine(pen, w / 2 + 18, h / 2, w / 2 + 65, h / 2);
                 g.DrawLine(pen, w / 2, h / 2 - 65, w / 2, h / 2 - 18);
                 g.DrawLine(pen, w / 2, h / 2 + 18, w / 2, h / 2 + 65);
-                float x = 24 + (w - 48) * Yaw / 1800f, y = 24 + (h - 48) * (1600 - Pitch) / 1400f;
+                float x = 24 + (w - 48) * (1800 - Yaw) / 1800f, y = 24 + (h - 48) * (1600 - Pitch) / 1400f;
                 g.DrawEllipse(pen, x - 5, y - 5, 10, 10);
             }
 

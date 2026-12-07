@@ -11,6 +11,8 @@ public final class ControlMathTest {
         check(right[0]==0&&right[1]==-1000&&right[2]==0,"right strafe");
         int[] turn=ControlMath.drive(1,0,true,40);
         check(turn[0]==0&&turn[1]==0&&turn[2]==-400,"clockwise rotation mode");
+        int[] reverse=ControlMath.drive(0,1,false,55);
+        check(reverse[0]==-550&&reverse[1]==0&&reverse[2]==0,"pure reverse must not include strafe or yaw");
         for(boolean rotate:new boolean[]{false,true})for(int sign:new int[]{-1,1}){
             int[] nearVertical=ControlMath.drive(.1f,sign,rotate,55);
             check(nearVertical[0]==-sign*550&&nearVertical[1]==0&&nearVertical[2]==0,"near vertical must not mix strafe or turn");
@@ -39,8 +41,11 @@ public final class ControlMathTest {
         int[] zero=ControlMath.drive(1,-1,false,0);check(zero[0]==0&&zero[1]==0&&zero[2]==0,"speed zero");
         int[] invalid=ControlMath.drive(Float.NaN,Float.POSITIVE_INFINITY,false,100);
         check(invalid[0]==0&&invalid[1]==0&&invalid[2]==0,"invalid coordinates");
-        check(ControlMath.aim(900,0.5f,0,1800)==1800,"yaw right full travel");
+        check(ControlMath.aim(900,0.5f,0,1800)==1800,"generic positive aim travel");
         check(ControlMath.aim(900,-1,200,1600)==200,"pitch clamp");
+        check(ControlMath.aimYaw(900,0.5f)==0,"right swipe reverses physical yaw");
+        check(ControlMath.aimYaw(900,-0.5f)==1800,"left swipe reverses physical yaw");
+        check(ControlMath.aimYaw(50,1)==0&&ControlMath.aimYaw(1750,-1)==1800,"reversed touch yaw remains clamped");
         System.out.println("PASS: joystick cardinal snap/boundaries, radial amplitude, diagonals, rotation, PWM ceiling, release and servo swipe limits");
     }
 }

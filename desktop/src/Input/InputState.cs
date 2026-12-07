@@ -74,5 +74,11 @@ namespace RmControl
                 w * scale
             };
         }
+
+        public static int AimYaw(int anchor, int rightDelta)
+        {
+            // Positive servo angles turn left on this gimbal installation.
+            return (int)Math.Max(0L, Math.Min(1800L, (long)anchor - rightDelta));
+        }
     }
 }
